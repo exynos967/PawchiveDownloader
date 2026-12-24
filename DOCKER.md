@@ -4,7 +4,7 @@
 
 ## 1. Docker 快速使用
 
-### 方式 A：直接拉取 GitHub Actions 自动构建的镜像（amd64 / arm64）
+### 方式 A：直接拉取 GitHub Actions 自动构建的镜像（linux/amd64）
 
 ```bash
 docker pull ghcr.io/exynos967/pawchivedownloader:latest

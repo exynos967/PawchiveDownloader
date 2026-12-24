@@ -12,7 +12,9 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use pawchive_downloader_lib::core::Core;
 use pawchive_downloader_lib::jobs::engine::JobAction;
-use pawchive_downloader_lib::jobs::model::{JobOverrides, JobRequest, JobStatus, JobSummary, PostRef};
+use pawchive_downloader_lib::jobs::model::{
+    JobOverrides, JobRequest, JobStatus, JobSummary, PostRef,
+};
 use pawchive_downloader_lib::logs::Level;
 use pawchive_downloader_lib::net::connection;
 use pawchive_downloader_lib::net::http::{validate_proxy_url, ProxyMode, ProxySettings};
@@ -71,7 +73,7 @@ struct Cli {
 #[derive(Subcommand, Debug)]
 enum Command {
     /// Download one or more creator or post URLs (blocks until finished)
-    Download(DownloadArgs),
+    Download(Box<DownloadArgs>),
 
     /// Resume unfinished or retry failed jobs saved in the SQLite queue
     Resume {
@@ -418,7 +420,11 @@ fn apply_global_settings(core: &Core, cli: &Cli) -> Result<Settings, String> {
 fn attach_console_logger(core: &Core) {
     core.log.set_sink(Arc::new(|entry| {
         let ts = chrono::DateTime::from_timestamp_millis(entry.at)
-            .map(|d| d.with_timezone(&chrono::Local).format("%H:%M:%S").to_string())
+            .map(|d| {
+                d.with_timezone(&chrono::Local)
+                    .format("%H:%M:%S")
+                    .to_string()
+            })
             .unwrap_or_default();
         let lvl = match entry.level {
             Level::Debug => "DEBUG",
@@ -660,11 +666,11 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
                     }
                 }
             }
-            return Ok(if any_err {
+            Ok(if any_err {
                 ExitCode::from(1)
             } else {
                 ExitCode::SUCCESS
-            });
+            })
         }
         Command::Status => {
             core.engine.restore();
@@ -673,7 +679,10 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
             let jobs = core.engine.summaries();
             println!("Data dir:     {}", core.data_dir.display());
             println!("Download dir: {}", settings.download_dir);
-            println!("Proxy:        {:?} {}", settings.proxy.mode, settings.proxy.url);
+            println!(
+                "Proxy:        {:?} {}",
+                settings.proxy.mode, settings.proxy.url
+            );
             println!(
                 "Library:      {} known files, {} history entries, {} watched creators",
                 counts.files,
@@ -684,7 +693,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
             for j in &jobs {
                 print_job_line(j);
             }
-            return Ok(ExitCode::SUCCESS);
+            Ok(ExitCode::SUCCESS)
         }
         Command::Download(args) => {
             let mut changed = false;
@@ -710,7 +719,11 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
 
             let created = core.engine.create_all(requests);
             let job_ids: Vec<String> = created.into_iter().map(|(id, _)| id).collect();
-            println!("Queued {} job(s) into {}", job_ids.len(), settings.download_dir);
+            println!(
+                "Queued {} job(s) into {}",
+                job_ids.len(),
+                settings.download_dir
+            );
 
             let interrupted = wait_for_jobs(&core, Some(&job_ids)).await?;
             if interrupted {
@@ -727,11 +740,11 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
                 }
             }
             core.shutdown();
-            return Ok(if failed_any {
+            Ok(if failed_any {
                 ExitCode::from(1)
             } else {
                 ExitCode::SUCCESS
-            });
+            })
         }
         Command::Resume { retry_failed } => {
             core.start();
@@ -769,11 +782,11 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
                 .iter()
                 .any(|j| j.status == JobStatus::Failed || j.stats.failed > 0);
             core.shutdown();
-            return Ok(if any_failed {
+            Ok(if any_failed {
                 ExitCode::from(1)
             } else {
                 ExitCode::SUCCESS
-            });
+            })
         }
         Command::Watch { action } => match action {
             WatchCommand::Add {
@@ -819,7 +832,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
                         auto_download
                     );
                 }
-                return Ok(ExitCode::SUCCESS);
+                Ok(ExitCode::SUCCESS)
             }
             WatchCommand::List => {
                 let list = core.watcher.list();
@@ -837,7 +850,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
                         );
                     }
                 }
-                return Ok(ExitCode::SUCCESS);
+                Ok(ExitCode::SUCCESS)
             }
             WatchCommand::Remove { target } => {
                 let key = match parse_page_url(target) {
@@ -863,7 +876,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
                 } else {
                     println!("Watchlist entry not found: {key}");
                 }
-                return Ok(ExitCode::SUCCESS);
+                Ok(ExitCode::SUCCESS)
             }
             WatchCommand::Check { download } => {
                 core.start();
@@ -897,7 +910,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
                     }
                 }
                 core.shutdown();
-                return Ok(ExitCode::SUCCESS);
+                Ok(ExitCode::SUCCESS)
             }
             WatchCommand::Daemon {
                 interval_minutes,

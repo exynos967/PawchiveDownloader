@@ -1,20 +1,20 @@
-name: Build & Publish Docker Image (CLI)
+name: Build & Publish Docker Image and CLI (x86_64)
 
 on:
   push:
     branches: [main]
     paths:
-      - "Dockerfile"
-      - ".dockerignore"
-      - "src-tauri/Cargo.toml"
-      - "src-tauri/Cargo.lock"
-      - "src-tauri/build.rs"
-      - "src-tauri/src/**"
-      - ".github/workflows/docker.yml"
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'src-tauri/Cargo.toml'
+      - 'src-tauri/Cargo.lock'
+      - 'src-tauri/build.rs'
+      - 'src-tauri/src/**'
+      - '.github/workflows/docker.yml'
   pull_request:
     paths:
-      - "Dockerfile"
-      - "src-tauri/**"
+      - 'Dockerfile'
+      - 'src-tauri/**'
   workflow_dispatch:
 
 permissions:
@@ -23,13 +23,11 @@ permissions:
 
 jobs:
   docker:
+    name: Docker Image (linux/amd64)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -51,14 +49,50 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=sha-
 
-      - name: Build and push headless CLI image
+      - name: Build and push headless CLI image (linux/amd64)
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  cli-binaries:
+    name: CLI Binary (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x86_64
+            bin: pawchive-cli
+          - os: windows-latest
+            label: windows-x86_64
+            bin: pawchive-cli.exe
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: cli-${{ matrix.label }}
+
+      - name: Build headless pawchive-cli (release)
+        run: cargo build --manifest-path src-tauri/Cargo.toml --release --locked --no-default-features --features cli --bin pawchive-cli
+
+      - name: Upload CLI binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pawchive-cli-${{ matrix.label }}
+          path: src-tauri/target/release/${{ matrix.bin }}
+          retention-days: 30

@@ -36,24 +36,24 @@ mod gui_shell {
 
     use tauri::{Manager, Runtime};
 
-    use super::{app, commands, install_crash_reporter, open_core, window, Core};
     #[cfg(target_os = "android")]
     use super::{android, settings};
+    use super::{app, commands, install_crash_reporter, open_core, window, Core};
 
-/// Portable mode: with a `data` folder (or a file named `portable`) next to
-/// the program, everything is kept there instead of in the user's profile,
-/// so the whole app can live on a USB stick. Desktop only.
-#[cfg(desktop)]
-pub fn portable_dir() -> Option<std::path::PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    portable_in(exe.parent()?)
-}
+    /// Portable mode: with a `data` folder (or a file named `portable`) next to
+    /// the program, everything is kept there instead of in the user's profile,
+    /// so the whole app can live on a USB stick. Desktop only.
+    #[cfg(desktop)]
+    pub fn portable_dir() -> Option<std::path::PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        portable_in(exe.parent()?)
+    }
 
-/// Phones keep an app's files where the system says.
-#[cfg(mobile)]
-pub fn portable_dir() -> Option<std::path::PathBuf> {
-    None
-}
+    /// Phones keep an app's files where the system says.
+    #[cfg(mobile)]
+    pub fn portable_dir() -> Option<std::path::PathBuf> {
+        None
+    }
 
     #[cfg(desktop)]
     pub(super) fn portable_in(dir: &Path) -> Option<PathBuf> {
@@ -66,251 +66,252 @@ pub fn portable_dir() -> Option<std::path::PathBuf> {
         cfg!(desktop) && std::env::args().any(|a| a == "--minimized")
     }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let minimized_arg = started_minimized();
-    let portable = portable_dir();
-    if let Some(dir) = &portable {
-        let _ = std::fs::create_dir_all(dir);
-        // The web view keeps its own data (window size, small preferences).
-        #[cfg(windows)]
-        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview"));
-    }
-    let builder = tauri::Builder::default();
-    #[cfg(desktop)]
-    let builder = builder
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            second_launch(app, &argv);
-        }))
-        .plugin(
-            tauri_plugin_window_state::Builder::new()
-                .with_state_flags(
-                    // The window has its own title bar: a frame saved by a
-                    // version before that must not come back.
-                    tauri_plugin_window_state::StateFlags::all()
-                        & !tauri_plugin_window_state::StateFlags::VISIBLE
-                        & !tauri_plugin_window_state::StateFlags::DECORATIONS,
-                )
-                .build(),
-        );
-    let builder = builder
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_notification::init());
-    #[cfg(desktop)]
-    let builder = builder
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--minimized"]),
-        ))
-        .on_window_event(app::on_window_event);
-    #[cfg(target_os = "android")]
-    let builder = builder
-        .plugin(android::init())
-        .manage(android::OpenedLinks::default());
-    builder
-        // The Library's images and videos (see gallery.rs).
-        .register_asynchronous_uri_scheme_protocol("pdl-media", |ctx, request, responder| {
-            let app = ctx.app_handle().clone();
-            tauri::async_runtime::spawn(async move {
-                responder.respond(app::media_response(&app, &request).await);
-            });
-        })
-        // Pictures and videos of the sites (see net/remote.rs).
-        .register_asynchronous_uri_scheme_protocol("pdl-site", |ctx, request, responder| {
-            let app = ctx.app_handle().clone();
-            tauri::async_runtime::spawn(async move {
-                responder.respond(app::site_response(&app, &request).await);
-            });
-        })
-        .setup(move |app| {
-            let handle = app.handle().clone();
-            // Downloads go to the shared Download folder of the current
-            // Android user (`/storage/emulated/<user>/Download/Pawchive`).
-            #[cfg(target_os = "android")]
-            if let Ok(home) = app.path().home_dir() {
-                settings::set_download_root(home.join("Download"));
-            }
-            let (data_dir, log_dir) = folders(&handle, portable.as_deref())?;
-            install_crash_reporter(log_dir.clone());
-            let origin = test_origin(cfg!(debug_assertions));
-            let core = open_core(data_dir, &log_dir, origin)
-                .map_err(Box::<dyn std::error::Error>::from)?;
-            wire(&handle, &core);
-            {
-                let core = Arc::clone(&core);
-                tauri::async_runtime::spawn(async move { core.start() });
-            }
-            app::spawn_live_updates(handle.clone(), Arc::clone(&core));
-            #[cfg(target_os = "android")]
-            {
-                android::spawn_service_driver(handle.clone(), Arc::clone(&core));
-                let h = handle.clone();
+    #[cfg_attr(mobile, tauri::mobile_entry_point)]
+    pub fn run() {
+        let minimized_arg = started_minimized();
+        let portable = portable_dir();
+        if let Some(dir) = &portable {
+            let _ = std::fs::create_dir_all(dir);
+            // The web view keeps its own data (window size, small preferences).
+            #[cfg(windows)]
+            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview"));
+        }
+        let builder = tauri::Builder::default();
+        #[cfg(desktop)]
+        let builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+                second_launch(app, &argv);
+            }))
+            .plugin(
+                tauri_plugin_window_state::Builder::new()
+                    .with_state_flags(
+                        // The window has its own title bar: a frame saved by a
+                        // version before that must not come back.
+                        tauri_plugin_window_state::StateFlags::all()
+                            & !tauri_plugin_window_state::StateFlags::VISIBLE
+                            & !tauri_plugin_window_state::StateFlags::DECORATIONS,
+                    )
+                    .build(),
+            );
+        let builder = builder
+            .plugin(tauri_plugin_dialog::init())
+            .plugin(tauri_plugin_clipboard_manager::init())
+            .plugin(tauri_plugin_opener::init())
+            .plugin(tauri_plugin_notification::init());
+        #[cfg(desktop)]
+        let builder = builder
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                Some(vec!["--minimized"]),
+            ))
+            .on_window_event(app::on_window_event);
+        #[cfg(target_os = "android")]
+        let builder = builder
+            .plugin(android::init())
+            .manage(android::OpenedLinks::default());
+        builder
+            // The Library's images and videos (see gallery.rs).
+            .register_asynchronous_uri_scheme_protocol("pdl-media", |ctx, request, responder| {
+                let app = ctx.app_handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Some(locale) = android::system_locale(&h).await {
-                        app::set_system_locale(locale);
-                    }
+                    responder.respond(app::media_response(&app, &request).await);
                 });
-            }
-            #[cfg(desktop)]
-            {
-                app::build_tray(&handle, &core)?;
-                if core.setup_pending() && !core.settings().side_menu {
-                    if let Some(w) = handle.get_webview_window("main") {
-                        window::start_small(&w);
-                    }
+            })
+            // Pictures and videos of the sites (see net/remote.rs).
+            .register_asynchronous_uri_scheme_protocol("pdl-site", |ctx, request, responder| {
+                let app = ctx.app_handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    responder.respond(app::site_response(&app, &request).await);
+                });
+            })
+            .setup(move |app| {
+                let handle = app.handle().clone();
+                // Downloads go to the shared Download folder of the current
+                // Android user (`/storage/emulated/<user>/Download/Pawchive`).
+                #[cfg(target_os = "android")]
+                if let Ok(home) = app.path().home_dir() {
+                    settings::set_download_root(home.join("Download"));
                 }
-                app::spawn_clipboard_watch(handle.clone(), Arc::clone(&core));
-                let start_hidden = minimized_arg || core.settings().start_minimized;
-                if !start_hidden {
-                    // The interface shows the window after its first paint;
-                    // this is the fallback should that never happen.
+                let (data_dir, log_dir) = folders(&handle, portable.as_deref())?;
+                install_crash_reporter(log_dir.clone());
+                let origin = test_origin(cfg!(debug_assertions));
+                let core = open_core(data_dir, &log_dir, origin)
+                    .map_err(Box::<dyn std::error::Error>::from)?;
+                wire(&handle, &core);
+                {
+                    let core = Arc::clone(&core);
+                    tauri::async_runtime::spawn(async move { core.start() });
+                }
+                app::spawn_live_updates(handle.clone(), Arc::clone(&core));
+                #[cfg(target_os = "android")]
+                {
+                    android::spawn_service_driver(handle.clone(), Arc::clone(&core));
                     let h = handle.clone();
                     tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-                        if let Some(w) = h.get_webview_window("main") {
-                            if !w.is_visible().unwrap_or(true) {
-                                app::show_main(&h);
-                            }
+                        if let Some(locale) = android::system_locale(&h).await {
+                            app::set_system_locale(locale);
                         }
                     });
                 }
-            }
-            #[cfg(mobile)]
-            let _ = minimized_arg;
-            Ok(())
-        })
-        .invoke_handler(handler())
-        .build(tauri::generate_context!())
-        .expect("error while building the app")
-        .run(|app, event| match event {
-            // A link shared to the app or opened with it (Android).
-            #[cfg(target_os = "android")]
-            tauri::RunEvent::Opened { urls } => {
-                if let Some(links) = app.try_state::<android::OpenedLinks>() {
-                    links.receive(app, &urls);
+                #[cfg(desktop)]
+                {
+                    app::build_tray(&handle, &core)?;
+                    if core.setup_pending() && !core.settings().side_menu {
+                        if let Some(w) = handle.get_webview_window("main") {
+                            window::start_small(&w);
+                        }
+                    }
+                    app::spawn_clipboard_watch(handle.clone(), Arc::clone(&core));
+                    let start_hidden = minimized_arg || core.settings().start_minimized;
+                    if !start_hidden {
+                        // The interface shows the window after its first paint;
+                        // this is the fallback should that never happen.
+                        let h = handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                            if let Some(w) = h.get_webview_window("main") {
+                                if !w.is_visible().unwrap_or(true) {
+                                    app::show_main(&h);
+                                }
+                            }
+                        });
+                    }
                 }
-            }
-            other => {
-                on_run_event(app, &other);
-                // The coverage run of the real app: the process ends right
-                // after this without the profile being written.
-                #[cfg(coverage)]
-                if matches!(other, tauri::RunEvent::Exit) {
-                    write_profile();
+                #[cfg(mobile)]
+                let _ = minimized_arg;
+                Ok(())
+            })
+            .invoke_handler(handler())
+            .build(tauri::generate_context!())
+            .expect("error while building the app")
+            .run(|app, event| match event {
+                // A link shared to the app or opened with it (Android).
+                #[cfg(target_os = "android")]
+                tauri::RunEvent::Opened { urls } => {
+                    if let Some(links) = app.try_state::<android::OpenedLinks>() {
+                        links.receive(app, &urls);
+                    }
                 }
-            }
-        });
-}
-
-#[cfg(coverage)]
-fn write_profile() {
-    extern "C" {
-        fn __llvm_profile_write_file() -> std::ffi::c_int;
+                other => {
+                    on_run_event(app, &other);
+                    // The coverage run of the real app: the process ends right
+                    // after this without the profile being written.
+                    #[cfg(coverage)]
+                    if matches!(other, tauri::RunEvent::Exit) {
+                        write_profile();
+                    }
+                }
+            });
     }
-    // SAFETY: the profile runtime's own function, linked into instrumented
-    // builds only; it takes nothing and writes the counters to their file.
-    unsafe { __llvm_profile_write_file() };
-}
+
+    #[cfg(coverage)]
+    fn write_profile() {
+        extern "C" {
+            fn __llvm_profile_write_file() -> std::ffi::c_int;
+        }
+        // SAFETY: the profile runtime's own function, linked into instrumented
+        // builds only; it takes nothing and writes the counters to their file.
+        unsafe { __llvm_profile_write_file() };
+    }
 
     /// Every command the interface calls.
-    pub(super) fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
-    tauri::generate_handler![
-        commands::app_info,
-        commands::get_settings,
-        commands::update_settings,
-        commands::reset_settings,
-        commands::export_settings,
-        commands::import_settings,
-        commands::preview_templates,
-        commands::check_proxy_url,
-        commands::check_connection,
-        commands::find_proxies,
-        commands::parse_links,
-        commands::get_post,
-        commands::get_creator,
-        commands::get_linked_accounts,
-        commands::search_creators,
-        commands::queue_status,
-        commands::library_stats,
-        commands::check_library,
-        commands::organize_find,
-        commands::organize_scan,
-        commands::organize_status,
-        commands::organize_preview,
-        commands::organize_cancel,
-        commands::organize_apply,
-        commands::organize_undo,
-        commands::repair_library,
-        commands::set_watch_options,
-        commands::export_backup,
-        commands::bridge_status,
-        commands::library_media,
-        commands::open_media,
-        commands::check_media,
-        commands::bridge_pair,
-        commands::bridge_cancel_pairing,
-        commands::bridge_revoke,
-        commands::import_backup,
-        commands::set_when_done,
-        commands::cancel_when_done,
-        commands::get_creator_posts,
-        commands::get_recent_posts,
-        commands::create_job,
-        commands::queue_links,
-        commands::list_jobs,
-        commands::job_items,
-        commands::job_action,
-        commands::jobs_action_all,
-        commands::clear_finished,
-        commands::retry_item,
-        commands::list_history,
-        commands::remove_history,
-        commands::clear_history,
-        commands::export_history_csv,
-        commands::redownload,
-        commands::library_counts,
-        commands::forget_known,
-        commands::list_watch,
-        commands::add_watch,
-        commands::remove_watch,
-        commands::set_watch_auto,
-        commands::mark_watch_seen,
-        commands::check_watch,
-        commands::queue_watch_new,
-        commands::list_favorites,
-        commands::add_favorite,
-        commands::update_favorite,
-        commands::remove_favorites,
-        commands::queue_favorites,
-        commands::export_favorites,
-        commands::import_favorites,
-        commands::get_logs,
-        commands::clear_logs,
-        commands::export_logs,
-        commands::open_path,
-        commands::reveal_path,
-        commands::path_exists,
-        commands::ensure_dir,
-        commands::read_text_file,
-        commands::write_text_file,
-        commands::check_updates,
-        commands::ack_crash,
-        commands::take_opened_links,
-        commands::finish_setup,
-        commands::storage_access,
-        commands::request_storage_access,
-        commands::link_access,
-        commands::open_link_settings,
-        commands::open_notification_settings,
-        commands::set_system_bars,
-        commands::set_immersive,
-        window::fit_window,
-        ui_ready,
-        quit_app,
-    ]
-}
+    pub(super) fn handler<R: Runtime>(
+    ) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+        tauri::generate_handler![
+            commands::app_info,
+            commands::get_settings,
+            commands::update_settings,
+            commands::reset_settings,
+            commands::export_settings,
+            commands::import_settings,
+            commands::preview_templates,
+            commands::check_proxy_url,
+            commands::check_connection,
+            commands::find_proxies,
+            commands::parse_links,
+            commands::get_post,
+            commands::get_creator,
+            commands::get_linked_accounts,
+            commands::search_creators,
+            commands::queue_status,
+            commands::library_stats,
+            commands::check_library,
+            commands::organize_find,
+            commands::organize_scan,
+            commands::organize_status,
+            commands::organize_preview,
+            commands::organize_cancel,
+            commands::organize_apply,
+            commands::organize_undo,
+            commands::repair_library,
+            commands::set_watch_options,
+            commands::export_backup,
+            commands::bridge_status,
+            commands::library_media,
+            commands::open_media,
+            commands::check_media,
+            commands::bridge_pair,
+            commands::bridge_cancel_pairing,
+            commands::bridge_revoke,
+            commands::import_backup,
+            commands::set_when_done,
+            commands::cancel_when_done,
+            commands::get_creator_posts,
+            commands::get_recent_posts,
+            commands::create_job,
+            commands::queue_links,
+            commands::list_jobs,
+            commands::job_items,
+            commands::job_action,
+            commands::jobs_action_all,
+            commands::clear_finished,
+            commands::retry_item,
+            commands::list_history,
+            commands::remove_history,
+            commands::clear_history,
+            commands::export_history_csv,
+            commands::redownload,
+            commands::library_counts,
+            commands::forget_known,
+            commands::list_watch,
+            commands::add_watch,
+            commands::remove_watch,
+            commands::set_watch_auto,
+            commands::mark_watch_seen,
+            commands::check_watch,
+            commands::queue_watch_new,
+            commands::list_favorites,
+            commands::add_favorite,
+            commands::update_favorite,
+            commands::remove_favorites,
+            commands::queue_favorites,
+            commands::export_favorites,
+            commands::import_favorites,
+            commands::get_logs,
+            commands::clear_logs,
+            commands::export_logs,
+            commands::open_path,
+            commands::reveal_path,
+            commands::path_exists,
+            commands::ensure_dir,
+            commands::read_text_file,
+            commands::write_text_file,
+            commands::check_updates,
+            commands::ack_crash,
+            commands::take_opened_links,
+            commands::finish_setup,
+            commands::storage_access,
+            commands::request_storage_access,
+            commands::link_access,
+            commands::open_link_settings,
+            commands::open_notification_settings,
+            commands::set_system_bars,
+            commands::set_immersive,
+            window::fit_window,
+            ui_ready,
+            quit_app,
+        ]
+    }
 
     /// Development builds can talk to a local test server instead of the sites;
     /// release builds never do.
@@ -346,18 +347,18 @@ fn write_profile() {
     /// Where the library and the logs go: next to the program in portable mode,
     /// else where the system keeps an app's files.
     pub(super) fn folders<R: Runtime>(
-    app: &tauri::AppHandle<R>,
-    portable: Option<&Path>,
-) -> tauri::Result<(PathBuf, PathBuf)> {
-    Ok(match portable {
-        Some(dir) => (dir.to_path_buf(), dir.join("logs")),
-        None => {
-            let data_dir = app.path().app_data_dir()?;
-            let log_dir = log_folder(app.path().app_log_dir().ok(), &data_dir);
-            (data_dir, log_dir)
-        }
-    })
-}
+        app: &tauri::AppHandle<R>,
+        portable: Option<&Path>,
+    ) -> tauri::Result<(PathBuf, PathBuf)> {
+        Ok(match portable {
+            Some(dir) => (dir.to_path_buf(), dir.join("logs")),
+            None => {
+                let data_dir = app.path().app_data_dir()?;
+                let log_dir = log_folder(app.path().app_log_dir().ok(), &data_dir);
+                (data_dir, log_dir)
+            }
+        })
+    }
 
     /// Where the system keeps logs, else a folder next to the library.
     pub(super) fn log_folder(system: Option<PathBuf>, data_dir: &Path) -> PathBuf {
@@ -367,51 +368,51 @@ fn write_profile() {
     /// Connects the core to the window: what it reports arrives there as events
     /// and notifications, and the commands find it in the app's state.
     pub(super) fn wire<R: Runtime>(handle: &tauri::AppHandle<R>, core: &Arc<Core>) {
-    let log = Arc::clone(&core.log);
-    let emit_handle = handle.clone();
-    log.set_sink(Arc::new(move |entry| app::emit(&emit_handle, "log", entry)));
-    core.engine
-        .set_hooks(Arc::new(app::AppHooks::new(handle.clone())));
-    let watch_handle = handle.clone();
-    core.watcher.set_on_change(Arc::new(move |count| {
-        let checking = watch_handle
-            .try_state::<Arc<Core>>()
-            .map(|c| {
-                c.watcher
-                    .checking
-                    .load(std::sync::atomic::Ordering::Relaxed)
-            })
-            .unwrap_or(false);
-        app::emit(
-            &watch_handle,
-            "watch",
-            &serde_json::json!({ "newCount": count, "checking": checking }),
-        );
-    }));
-    let queue_handle = handle.clone();
-    core.set_on_queue(Arc::new(move |status| {
-        app::emit(&queue_handle, "queue", &status);
-    }));
-    let quit_handle = handle.clone();
-    core.set_on_quit(Arc::new(move || app::quit(&quit_handle)));
-    let notify_handle = handle.clone();
-    core.watcher.set_notify(Arc::new(move |count, names| {
-        if let Some(core) = notify_handle.try_state::<Arc<Core>>() {
-            let (title, body) = app::new_posts_text(&core, count, &names);
-            app::notify(&notify_handle, &title, &body);
-        }
-    }));
-    // Tasks can be started from any thread (menus, commands), so the
-    // engine gets the runtime up front.
-    let tauri::async_runtime::RuntimeHandle::Tokio(runtime) = tauri::async_runtime::handle();
-    core.engine.attach_runtime(runtime);
-    handle.manage(Arc::clone(core));
-}
+        let log = Arc::clone(&core.log);
+        let emit_handle = handle.clone();
+        log.set_sink(Arc::new(move |entry| app::emit(&emit_handle, "log", entry)));
+        core.engine
+            .set_hooks(Arc::new(app::AppHooks::new(handle.clone())));
+        let watch_handle = handle.clone();
+        core.watcher.set_on_change(Arc::new(move |count| {
+            let checking = watch_handle
+                .try_state::<Arc<Core>>()
+                .map(|c| {
+                    c.watcher
+                        .checking
+                        .load(std::sync::atomic::Ordering::Relaxed)
+                })
+                .unwrap_or(false);
+            app::emit(
+                &watch_handle,
+                "watch",
+                &serde_json::json!({ "newCount": count, "checking": checking }),
+            );
+        }));
+        let queue_handle = handle.clone();
+        core.set_on_queue(Arc::new(move |status| {
+            app::emit(&queue_handle, "queue", &status);
+        }));
+        let quit_handle = handle.clone();
+        core.set_on_quit(Arc::new(move || app::quit(&quit_handle)));
+        let notify_handle = handle.clone();
+        core.watcher.set_notify(Arc::new(move |count, names| {
+            if let Some(core) = notify_handle.try_state::<Arc<Core>>() {
+                let (title, body) = app::new_posts_text(&core, count, &names);
+                app::notify(&notify_handle, &title, &body);
+            }
+        }));
+        // Tasks can be started from any thread (menus, commands), so the
+        // engine gets the runtime up front.
+        let tauri::async_runtime::RuntimeHandle::Tokio(runtime) = tauri::async_runtime::handle();
+        core.engine.attach_runtime(runtime);
+        handle.manage(Arc::clone(core));
+    }
 
     /// Called by the interface after its first paint: shows the window (unless
     /// the app was started hidden in the tray).
     #[tauri::command]
-    pub(super) fn ui_ready<R: Runtime>(app: tauri::AppHandle<R>, window: tauri::WebviewWindow<R>) {
+    pub fn ui_ready<R: Runtime>(app: tauri::AppHandle<R>, window: tauri::WebviewWindow<R>) {
         let core = app.try_state::<Arc<Core>>();
         if !stays_hidden(started_minimized(), core.as_deref().map(|c| &**c)) {
             let _ = window.show();
@@ -425,7 +426,7 @@ fn write_profile() {
     }
 
     #[tauri::command]
-    pub(super) fn quit_app<R: Runtime>(app: tauri::AppHandle<R>) {
+    pub fn quit_app<R: Runtime>(app: tauri::AppHandle<R>) {
         app::quit(&app);
     }
 }

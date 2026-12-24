@@ -10,3 +10,6 @@ test-results
 site/dist
 site/.demo-cache
 site/media
+DOCKER.md
+docker-compose.yml
+.github/workflows/docker.yml

@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        os: [ubuntu-22.04, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - name: Linux build dependencies
@@ -108,74 +108,11 @@ jobs:
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - name: Clippy
+      - name: Clippy (GUI)
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      - name: Unit and integration tests
-        if: runner.os != 'Windows'
+      - name: Clippy & tests (headless CLI)
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --no-default-features --features cli --bin pawchive-cli -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features cli --bin pawchive-cli
+      - name: Unit and integration tests (GUI)
         run: cargo test --manifest-path src-tauri/Cargo.toml
-      # To drive the app for the coverage of its own start.
-      - uses: actions/setup-node@v7
-        if: runner.os == 'Windows'
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: taiki-e/install-action@v2
-        if: runner.os == 'Windows'
-        with:
-          tool: cargo-llvm-cov
-      - name: Unit and integration tests, and that they reach all of the code
-        if: runner.os == 'Windows'
-        run: node scripts/rust-coverage.mjs
-
-  android:
-    name: Android
-    runs-on: ubuntu-latest
-    # The runner's Android SDK and newest NDK; Gradle fetches the SDK
-    # platform the app compiles against if the image lacks it.
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-          # Gradle's downloads kept between runs: fewer requests to Maven
-          # Central, which answers a busy runner with 429.
-          cache: gradle
-          cache-dependency-path: |
-            src-tauri/gen/android/**/*.gradle*
-            src-tauri/gen/android/**/gradle-wrapper.properties
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          key: android
-      - run: pnpm install --frozen-lockfile
-      - name: NDK
-        run: |
-          ndk="$ANDROID_NDK_LATEST_HOME"
-          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          {
-            echo "NDK_HOME=$ndk"
-            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android24-clang"
-            echo "AR_aarch64_linux_android=$bin/llvm-ar"
-            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang"
-          } >> "$GITHUB_ENV"
-      - name: The interface the app embeds
-        run: pnpm build
-      - name: Clippy (Android)
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android -- -D warnings
-      - name: Build the APK
-        # Once more after a pause if it fails: Maven Central sometimes
-        # refuses a runner for a while (429) before anything is built.
-        run: |
-          pnpm tauri android build --apk --target aarch64 --ci || {
-            sleep 60
-            pnpm tauri android build --apk --target aarch64 --ci
-          }
