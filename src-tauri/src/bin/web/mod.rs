@@ -2,7 +2,7 @@
 //! Shares the exact same `Arc<Core>` as the CLI and desktop app (so the
 //! watchlist scheduler, SQLite queue, rate limiter and settings stay unified).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -368,6 +368,7 @@ async fn get_watch(State(state): State<AppState>) -> Json<Value> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WatchAddPayload {
+    #[serde(default, alias = "text")]
     url: String,
     #[serde(default = "default_true")]
     auto_download: bool,
@@ -381,43 +382,137 @@ async fn post_watch_add(
     State(state): State<AppState>,
     Json(body): Json<WatchAddPayload>,
 ) -> ApiResult<Value> {
-    let (service, creator_id) = match parse_page_url(&body.url) {
-        PageRef::Creator {
-            service,
-            creator_id,
-            ..
+    let lines: Vec<&str> = body
+        .url
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    if lines.is_empty() {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "请输入至少一个有效的创作者链接",
+        ));
+    }
+
+    let mut targets: Vec<(String, String, String)> = Vec::new();
+    let mut seen_in_batch = HashSet::new();
+    let mut invalid = Vec::new();
+
+    for raw in lines {
+        match parse_page_url(raw) {
+            PageRef::Creator {
+                service,
+                creator_id,
+                ..
+            }
+            | PageRef::Post {
+                service,
+                creator_id,
+                ..
+            } => {
+                let key = watch_key(&service, &creator_id);
+                if seen_in_batch.insert(key.clone()) {
+                    targets.push((service, creator_id, key));
+                }
+            }
+            _ => invalid.push(raw.to_string()),
         }
-        | PageRef::Post {
-            service,
-            creator_id,
-            ..
-        } => (service, creator_id),
-        _ => return Err(err(StatusCode::BAD_REQUEST, "请输入有效的创作者链接")),
-    };
-    let cancel = state.core.cancel.child_token();
-    let name = state
-        .core
-        .client
-        .get_creator(&service, &creator_id, &cancel)
-        .await
-        .map(|c| c.name)
-        .unwrap_or_else(|_| creator_id.clone());
-    let added = state
-        .core
-        .watcher
-        .add(&service, &creator_id, &name)
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let key = watch_key(&service, &creator_id);
+    }
+
+    if targets.is_empty() {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            format!("未识别到有效的创作者链接: {}", invalid.join(", ")),
+        ));
+    }
+
+    let single_mode = targets.len() == 1;
+    let mut resolved_single_name: Option<String> = None;
+    if single_mode {
+        let (service, creator_id, _) = &targets[0];
+        let cancel = state.core.cancel.child_token();
+        resolved_single_name = Some(
+            state
+                .core
+                .client
+                .get_creator(service, creator_id, &cancel)
+                .await
+                .map(|c| c.name)
+                .unwrap_or_else(|_| creator_id.clone()),
+        );
+    }
+
+    let mut added_targets: Vec<(String, String, String)> = Vec::new();
+    let mut existing = 0usize;
+    let now = chrono::Utc::now().timestamp_millis();
+    let auto_download = body.auto_download;
+
     state
         .core
         .watcher
         .update(|entries| {
-            if let Some(e) = entries.iter_mut().find(|e| e.key == key) {
-                e.auto_download = body.auto_download;
+            let mut have: HashSet<String> = entries.iter().map(|e| e.key.clone()).collect();
+            for (service, creator_id, key) in &targets {
+                if have.insert(key.clone()) {
+                    let display_name = resolved_single_name
+                        .clone()
+                        .unwrap_or_else(|| creator_id.clone());
+                    let mut entry = pawchive_downloader_lib::store::records::WatchEntry::new(
+                        service,
+                        creator_id,
+                        &display_name,
+                        now,
+                    );
+                    entry.auto_download = auto_download;
+                    entries.push(entry);
+                    added_targets.push((service.clone(), creator_id.clone(), key.clone()));
+                } else {
+                    existing += 1;
+                }
             }
         })
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(Json(json!({ "added": added, "key": key, "name": name })))
+
+    // For batch imports (>1), resolve real creator display names politely in the
+    // background so the HTTP request returns immediately without proxy timeouts.
+    let resolving_names = !single_mode && !added_targets.is_empty();
+    if resolving_names {
+        let core = Arc::clone(&state.core);
+        let pending = added_targets.clone();
+        tokio::spawn(async move {
+            let cancel = core.cancel.child_token();
+            for (service, creator_id, key) in pending {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                if let Ok(creator) = core
+                    .client
+                    .get_creator(&service, &creator_id, &cancel)
+                    .await
+                {
+                    let name = creator.name;
+                    let _ = core.watcher.update(|entries| {
+                        if let Some(e) = entries.iter_mut().find(|e| e.key == key) {
+                            e.name = name;
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    let first_key = targets.first().map(|t| t.2.clone()).unwrap_or_default();
+    let first_name = resolved_single_name
+        .unwrap_or_else(|| targets.first().map(|t| t.1.clone()).unwrap_or_default());
+    Ok(Json(json!({
+        "added": added_targets.len(),
+        "existing": existing,
+        "invalid": invalid,
+        "resolvingNames": resolving_names,
+        "key": first_key,
+        "name": first_name,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -453,9 +548,31 @@ async fn post_watch_check(
     State(state): State<AppState>,
     Json(body): Json<WatchCheckPayload>,
 ) -> Json<Value> {
-    let cancel = state.core.cancel.child_token();
-    let report = state.core.watcher.check(body.keys, &cancel).await;
-    Json(json!({ "report": report }))
+    let single = body.keys.as_ref().is_some_and(|k| k.len() == 1);
+    if single {
+        let cancel = state.core.cancel.child_token();
+        let report = state.core.watcher.check(body.keys, &cancel).await;
+        return Json(json!({ "started": false, "report": report }));
+    }
+    if state
+        .core
+        .watcher
+        .checking
+        .load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return Json(json!({ "started": false, "alreadyRunning": true }));
+    }
+    let core = Arc::clone(&state.core);
+    let keys = body.keys;
+    tokio::spawn(async move {
+        let cancel = core.cancel.child_token();
+        let report = core.watcher.check(keys, &cancel).await;
+        core.log.info(format!(
+            "Watchlist check done: checked={}, found={}, failed={}",
+            report.checked, report.found, report.failed
+        ));
+    });
+    Json(json!({ "started": true }))
 }
 
 #[derive(Deserialize)]
@@ -659,19 +776,21 @@ mod tests {
         let core = Core::new(CoreOptions {
             data_dir: dir.path().to_path_buf(),
             log_file: None,
-            origin_override: None,
+            origin_override: Some("http://127.0.0.1:1".into()),
             in_memory: true,
             fast_timing: true,
         })
         .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        let cancel = core.cancel.clone();
         let app = build_router(core, token.map(str::to_string));
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
         let handle = tokio::spawn(async move {
             let _ = axum::serve(listener, app)
-                .with_graceful_shutdown(async {
+                .with_graceful_shutdown(async move {
                     let _ = rx.await;
+                    cancel.cancel();
                 })
                 .await;
         });
@@ -775,6 +894,51 @@ mod tests {
                 .unwrap();
             assert_eq!(r.status(), StatusCode::OK, "path {path}");
         }
+
+        // Batch watchlist import (multi-line, comments, duplicates, invalid line)
+        let batch_text = "\
+            # my favorite creators\n\
+            https://pawchive.pw/fanbox/user/6738645\n\
+            https://pawchive.pw/fanbox/user/10246839\n\
+            https://pawchive.pw/fanbox/user/6738645\n\
+            https://example.com/not-a-creator\n";
+        let add_res = client
+            .post(format!("{base}/api/watch/add"))
+            .bearer_auth("s3cr3t")
+            .json(&json!({ "url": batch_text, "autoDownload": true }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(add_res.status(), StatusCode::OK);
+        let add_json: Value = add_res.json().await.unwrap();
+        assert_eq!(add_json["added"], json!(2));
+        assert_eq!(add_json["existing"], json!(0));
+        assert_eq!(add_json["invalid"].as_array().unwrap().len(), 1);
+
+        // Re-importing the same batch is idempotent (all counted as existing)
+        let dup_res: Value = client
+            .post(format!("{base}/api/watch/add"))
+            .bearer_auth("s3cr3t")
+            .json(&json!({ "url": batch_text, "autoDownload": false }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(dup_res["added"], json!(0));
+        assert_eq!(dup_res["existing"], json!(2));
+
+        let watch_list: Value = client
+            .get(format!("{base}/api/watch"))
+            .bearer_auth("s3cr3t")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(watch_list["entries"].as_array().unwrap().len(), 2);
 
         let _ = tx.send(());
         let _ = handle.await;

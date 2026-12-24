@@ -230,13 +230,13 @@
     <section class="page" id="tab-watch">
       <div class="card">
         <div class="card-title">
-          <span>添加创作者到追更列表</span>
+          <span>添加创作者到追更列表（支持批量导入，每行一个链接）</span>
           <button class="btn sm" id="btn-watch-check">立即检查全部更新</button>
         </div>
-        <div class="row">
-          <input type="text" id="watch-url" style="flex:1;min-width:240px" placeholder="https://pawchive.pw/fanbox/user/6738645" />
+        <textarea id="watch-url" placeholder="支持单个或批量导入，每行一个创作者链接（# 开头自动忽略）：&#10;https://pawchive.pw/fanbox/user/6738645&#10;https://pawchive.pw/fanbox/user/10246839"></textarea>
+        <div class="row" style="margin-top:10px;justify-content:space-between">
           <label class="check"><input type="checkbox" id="watch-auto" checked /> 自动下载新作</label>
-          <button class="btn primary" id="btn-watch-add">添加追更</button>
+          <button class="btn primary" id="btn-watch-add">批量添加追更</button>
         </div>
       </div>
       <div class="card">
@@ -677,21 +677,34 @@ async function loadWatch() {
 }
 
 $('btn-watch-add').onclick = async () => {
-  const url = $('watch-url').value.trim();
-  if (!url) return toast('请输入创作者链接');
+  const raw = $('watch-url').value.trim();
+  if (!raw) return toast('请输入至少一个创作者链接');
+  const btn = $('btn-watch-add');
+  btn.disabled = true;
   try {
-    const res = await api('/api/watch/add', { method: 'POST', body: JSON.stringify({ url, autoDownload: $('watch-auto').checked }) });
+    const res = await api('/api/watch/add', { method: 'POST', body: JSON.stringify({ url: raw, autoDownload: $('watch-auto').checked }) });
     $('watch-url').value = '';
-    toast(`已添加追更: ${res.name} (${res.key})`);
+    const parts = [];
+    if (res.added > 0) parts.push(`新增 ${res.added} 位`);
+    if (res.existing > 0) parts.push(`已存在 ${res.existing} 位`);
+    if (res.invalid?.length) parts.push(`忽略无效 ${res.invalid.length} 条`);
+    if (res.resolvingNames) parts.push('后台正在补全画师名');
+    toast(parts.length ? `追更导入完成：${parts.join('，')}` : '没有新增追更');
     await loadWatch(); await refreshOverview();
   } catch (e) { toast(e.message); }
+  finally { btn.disabled = false; }
 };
 $('btn-watch-check').onclick = async () => {
-  toast('开始检查所有追更画师...');
   try {
     const res = await api('/api/watch/check', { method: 'POST', body: JSON.stringify({}) });
-    const r = res.report;
-    toast(`检查完成: 检查 ${r.checked} 位，发现 ${r.found} 篇新作，失败 ${r.failed}`);
+    if (res.alreadyRunning) {
+      toast('追更检查正在后台进行中，请稍候...');
+    } else if (res.started) {
+      toast('已启动后台全量检查，列表与日志会自动刷新');
+    } else if (res.report) {
+      const r = res.report;
+      toast(`检查完成: 检查 ${r.checked} 位，发现 ${r.found} 篇新作，失败 ${r.failed}`);
+    }
     await loadWatch(); await refreshOverview();
   } catch (e) { toast(e.message); }
 };
@@ -913,6 +926,7 @@ $('btn-log-clear').onclick = async () => {
   setInterval(() => {
     refreshOverview();
     if (activeTab === 'logs') loadLogs();
+    else if (activeTab === 'watch') loadWatch();
   }, 2000);
 })();
 </script>
