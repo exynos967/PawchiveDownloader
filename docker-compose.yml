@@ -3,23 +3,22 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    # 推送到 GitHub 后也可以直接拉取 Actions 自动构建的多架构镜像：
+    # 推送到 GitHub 后也可以直接拉取 Actions 自动构建的 x86_64 镜像：
     # image: ghcr.io/exynos967/pawchivedownloader:latest
-    container_name: pawchive-cli
+    container_name: pawchive-webui
     restart: unless-stopped
+    ports:
+      - "${PAWCHIVE_HOST_PORT:-8080}:8080"
     environment:
-      - TZ=Asia/Shanghai
+      - TZ=${TZ:-Asia/Shanghai}
       - PAWCHIVE_DATA_DIR=/data
       - PAWCHIVE_DOWNLOAD_DIR=/downloads
-      - PAWCHIVE_LOG_LEVEL=info
-      # 并发数 (1~5) 与请求间隔 (>=1000ms)，礼貌防 429
-      - PAWCHIVE_CONCURRENCY=3
-      - PAWCHIVE_INTERVAL_MS=1000
-      # 可选：自定义代理，支持 http:// / https:// / socks5:// / socks5h:// / tor / none
-      # - PAWCHIVE_PROXY=http://host.docker.internal:10808
-      # 守护进程检查追更列表的周期（分钟）
-      - PAWCHIVE_WATCH_INTERVAL_MINUTES=60
+      - PAWCHIVE_WEB_HOST=0.0.0.0
+      - PAWCHIVE_WEB_PORT=8080
+      # 从同目录 .env 读取（参考 .env.example）；留空时不启用鉴权 / 不覆盖 WebUI 保存的代理
+      - PAWCHIVE_WEB_TOKEN=${PAWCHIVE_WEB_TOKEN:-}
+      - PAWCHIVE_PROXY=${PAWCHIVE_PROXY:-}
     volumes:
       - ./docker-data:/data
       - ./docker-downloads:/downloads
-    command: ["watch", "daemon"]
+    command: ["web"]

@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pawchive Downloader WebUI</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #171a22;
+      --card: #1e222d;
+      --border: #2c3242;
+      --text: #e8ecf4;
+      --muted: #9aa3b8;
+      --accent: #f08a3c;
+      --accent-2: #d96b1f;
+      --ok: #3ecf8e;
+      --warn: #f5b942;
+      --err: #ff6b6b;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+    @media (max-width: 780px) { .layout { grid-template-columns: 1fr; } .sidebar { border-right: none !important; border-bottom: 1px solid var(--border); } }
+    .sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 18px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .brand { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .pill { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(240,138,60,.16); color: #ffb273; border: 1px solid rgba(240,138,60,.35); }
+    .nav { display: flex; flex-direction: column; gap: 4px; }
+    @media (max-width: 780px) { .nav { flex-direction: row; flex-wrap: wrap; } }
+    .nav button {
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .nav button:hover { background: #222734; color: var(--text); }
+    .nav button.active { background: rgba(240,138,60,.16); border-color: rgba(240,138,60,.4); color: #fff; }
+    .badge { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: #282e3d; color: #cbd2e1; }
+    .side-meta { margin-top: auto; font-size: 11.5px; color: var(--muted); word-break: break-all; border-top: 1px solid var(--border); padding-top: 12px; }
+    .main { padding: 20px 24px; max-width: 1120px; width: 100%; }
+    .page { display: none; flex-direction: column; gap: 16px; }
+    .page.active { display: flex; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .card-title { font-size: 14px; font-weight: 700; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    textarea, input[type="text"], input[type="password"], input[type="number"], select {
+      width: 100%;
+      background: #101218;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 13.5px;
+      font-family: inherit;
+      outline: none;
+    }
+    textarea:focus, input:focus, select:focus { border-color: var(--accent); }
+    textarea { min-height: 76px; resize: vertical; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .checks { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+    .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; user-select: none; }
+    .check input { accent-color: var(--accent); }
+    .btn {
+      padding: 7px 14px;
+      border-radius: 7px;
+      border: 1px solid #3a4154;
+      background: #252a37;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { background: #303748; }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn.primary { border-color: var(--accent); background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; }
+    .btn.danger { border-color: #c84444; background: #8f2426; color: #fff; }
+    .btn.sm { padding: 4px 10px; font-size: 12px; }
+    .job-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .job-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+    .job-title { font-weight: 700; font-size: 14px; }
+    .job-sub { font-size: 12px; color: var(--muted); }
+    .bar-bg { height: 8px; background: #101218; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent-2), #ffad61); transition: width .25s ease; }
+    .bar-fill.done { background: var(--ok); }
+    .bar-fill.failed { background: var(--err); }
+    .status-tag { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; text-transform: uppercase; background: #293042; color: #d6dcec; }
+    .status-tag.running, .status-tag.resolving { background: rgba(240,138,60,.22); color: #ffb374; }
+    .status-tag.done { background: rgba(62,207,142,.2); color: #67e6ad; }
+    .status-tag.failed { background: rgba(255,107,107,.2); color: #ff8f8f; }
+    .status-tag.paused { background: rgba(245,185,66,.2); color: #f8cf76; }
+    .items-box { background: #12151c; border: 1px solid var(--border); border-radius: 6px; max-height: 260px; overflow-y: auto; padding: 8px; font-size: 12px; }
+    .item-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.04); align-items: center; }
+    .item-row:last-child { border-bottom: none; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .log-box { background: #101218; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; height: 62vh; overflow-y: auto; font-size: 12px; line-height: 1.5; }
+    .log-info { color: #cbd2e1; }
+    .log-debug { color: #7e879c; }
+    .log-warn { color: var(--warn); }
+    .log-error { color: var(--err); }
+    .toast {
+      position: fixed; right: 18px; bottom: 18px; z-index: 999;
+      background: #232836; border: 1px solid var(--accent); color: #fff;
+      padding: 10px 16px; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.5);
+      display: none; max-width: 420px; font-size: 13px;
+    }
+    .modal-bg {
+      position: fixed; inset: 0; z-index: 1000;
+      background: rgba(8,10,14,.78); backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center;
+    }
+    .modal-bg.open { display: flex; }
+    .modal { width: min(380px, 92vw); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .empty { text-align: center; color: var(--muted); padding: 26px 10px; }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Pawchive <span class="pill" id="ver-pill">WebUI</span></div>
+    <nav class="nav">
+      <button class="active" data-tab="queue"><span>📥 下载队列</span><span class="badge" id="nav-jobs">0</span></button>
+      <button data-tab="watch"><span>👀 追更列表</span><span class="badge" id="nav-watch">0</span></button>
+      <button data-tab="history"><span>🕘 历史记录</span><span class="badge" id="nav-hist">0</span></button>
+      <button data-tab="settings"><span>⚙️ 全部设置</span></button>
+      <button data-tab="logs"><span>📜 实时日志</span></button>
+    </nav>
+    <div class="side-meta" id="side-meta">加载中...</div>
+  </aside>
+
+  <main class="main">
+    <!-- 1. 下载队列 -->
+    <section class="page active" id="tab-queue">
+      <div class="card">
+        <div class="card-title">
+          <span>新建下载任务（支持创作者或帖子链接，每行一个）</span>
+          <span class="muted" id="queue-hold-hint"></span>
+        </div>
+        <textarea id="dl-urls" placeholder="https://pawchive.pw/fanbox/user/6738645&#10;https://pawchive.pw/fanbox/user/6738645/post/11907670"></textarea>
+        <div class="grid" style="margin-top:10px">
+          <div class="field">
+            <label>本次输出模式</label>
+            <select id="dl-mode">
+              <option value="">沿用全局设置</option>
+              <option value="individual">按作品文件夹 (individual)</option>
+              <option value="zip">每帖 ZIP64 打包 (zip)</option>
+              <option value="thumbnails">仅缩略图 (thumbnails)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>缺原图 / 仅预览策略</label>
+            <select id="dl-preview">
+              <option value="">沿用全局设置</option>
+              <option value="relay">临时中继拉原图 (relay)</option>
+              <option value="thumbnail">保存预览图 (thumbnail)</option>
+              <option value="skip">直接跳过 (skip)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>发布日期起始 (可选)</label>
+            <input type="text" id="dl-since" placeholder="例如 2025-01-01" />
+          </div>
+          <div class="field">
+            <label>发布日期截止 (可选)</label>
+            <input type="text" id="dl-until" placeholder="例如 2026-12-31" />
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px;justify-content:space-between">
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="dl-outside" /> 同时下外链 (Mega/Drive 等)</label>
+            <label class="check"><input type="checkbox" id="dl-force" /> 忽略历史记录强制重下</label>
+          </div>
+          <button class="btn primary" id="btn-queue-submit">开始下载</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>任务队列</span>
+          <div class="row">
+            <button class="btn sm" onclick="actionAll('resume')">全部继续</button>
+            <button class="btn sm" onclick="actionAll('pause')">全部暂停</button>
+            <button class="btn sm" onclick="actionAll('retry')">全部重试</button>
+            <button class="btn sm" onclick="actionAll('clear_finished')">清理已完成</button>
+          </div>
+        </div>
+        <div id="jobs-list" style="display:flex;flex-direction:column;gap:10px"></div>
+      </div>
+    </section>
+
+    <!-- 2. 追更列表 -->
+    <section class="page" id="tab-watch">
+      <div class="card">
+        <div class="card-title">
+          <span>添加创作者到追更列表</span>
+          <button class="btn sm" id="btn-watch-check">立即检查全部更新</button>
+        </div>
+        <div class="row">
+          <input type="text" id="watch-url" style="flex:1;min-width:240px" placeholder="https://pawchive.pw/fanbox/user/6738645" />
+          <label class="check"><input type="checkbox" id="watch-auto" checked /> 自动下载新作</label>
+          <button class="btn primary" id="btn-watch-add">添加追更</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>已关注画师</span><span class="muted" id="watch-status"></span></div>
+        <div id="watch-list" style="display:flex;flex-direction:column;gap:10px"></div>
+      </div>
+    </section>
+
+    <!-- 3. 历史记录 -->
+    <section class="page" id="tab-history">
+      <div class="card">
+        <div class="card-title">
+          <span>下载历史记录</span>
+          <div class="row">
+            <input type="text" id="hist-search" style="width:220px" placeholder="搜索画师 / 标题..." />
+            <button class="btn sm danger" id="btn-hist-clear">清空历史</button>
+            <button class="btn sm danger" id="btn-forget-known" title="清空已下载文件哈希记录，下次会重新下载">忘掉已下文件哈希</button>
+          </div>
+        </div>
+        <div id="hist-list" style="display:flex;flex-direction:column;gap:10px"></div>
+      </div>
+    </section>
+
+    <!-- 4. 全部设置 -->
+    <section class="page" id="tab-settings">
+      <div class="card">
+        <div class="card-title">
+          <span>下载与路径</span>
+          <button class="btn primary" id="btn-save-settings">保存设置</button>
+        </div>
+        <div class="grid">
+          <div class="field"><label>下载保存目录（容器内绝对路径）</label><input type="text" id="set-downloadDir" /></div>
+          <div class="field">
+            <label>默认下载模式</label>
+            <select id="set-downloadMode">
+              <option value="individual">按作品文件夹 (individual)</option>
+              <option value="zip">每帖 ZIP64 (zip)</option>
+              <option value="thumbnails">仅缩略图 (thumbnails)</option>
+            </select>
+          </div>
+          <div class="field"><label>并发下载数 (1~5)</label><input type="number" id="set-concurrency" min="1" max="5" /></div>
+          <div class="field"><label>请求间隔 ms (>=1000 防 429)</label><input type="number" id="set-requestIntervalMs" min="1000" step="100" /></div>
+          <div class="field"><label>最大重试次数 (0~8)</label><input type="number" id="set-maxRetries" min="0" max="8" /></div>
+          <div class="field"><label>全局限速 KB/s (0=不限)</label><input type="number" id="set-speedLimitKbps" min="0" step="100" /></div>
+          <div class="field">
+            <label>已存在文件冲突处理</label>
+            <select id="set-conflictAction">
+              <option value="skip">跳过 (skip)</option>
+              <option value="uniquify">自动编号保留 (uniquify)</option>
+              <option value="overwrite">覆盖 (overwrite)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>仅预览文件 (has_full=false) 处理</label>
+            <select id="set-previewOnly">
+              <option value="relay">临时中继拉原图 (relay)</option>
+              <option value="thumbnail">保存预览图 (thumbnail)</option>
+              <option value="skip">跳过 (skip)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>正文保存格式</label>
+            <select id="set-saveContent">
+              <option value="none">不保存</option>
+              <option value="txt">纯文本 (txt)</option>
+              <option value="html">网页 (html)</option>
+              <option value="both">两者都存 (both)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>下载到的 ZIP 自动解压</label>
+            <select id="set-extractArchives">
+              <option value="off">关闭</option>
+              <option value="keep">解压并保留原 ZIP</option>
+              <option value="delete">解压后删除原 ZIP</option>
+            </select>
+          </div>
+          <div class="field"><label>ZIP 分卷上限 MB (0=不分卷)</label><input type="number" id="set-zipMaxSizeMb" min="0" /></div>
+          <div class="field">
+            <label>追更自动检查间隔</label>
+            <select id="set-watchIntervalMinutes">
+              <option value="0">关闭自动检查</option>
+              <option value="60">每 1 小时</option>
+              <option value="180">每 3 小时</option>
+              <option value="360">每 6 小时</option>
+              <option value="720">每 12 小时</option>
+              <option value="1440">每 24 小时</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>失败文件自动重试间隔</label>
+            <select id="set-autoRetryMinutes">
+              <option value="0">关闭</option>
+              <option value="15">15 分钟</option>
+              <option value="30">30 分钟</option>
+              <option value="60">1 小时</option>
+              <option value="180">3 小时</option>
+            </select>
+          </div>
+        </div>
+        <div class="checks" style="margin-top:14px">
+          <label class="check"><input type="checkbox" id="set-skipDownloaded" /> 按 SQLite 哈希跳过已下文件</label>
+          <label class="check"><input type="checkbox" id="set-verifyHashes" /> SHA-256 完整性校验</label>
+          <label class="check"><input type="checkbox" id="set-thumbnailFallback" /> 原图持续失败时降级下缩略图</label>
+          <label class="check"><input type="checkbox" id="set-downloadOutsideLinks" /> 下载 Mega/Drive 等外链</label>
+          <label class="check"><input type="checkbox" id="set-saveLinks" /> 保存外链与密码到 links.txt</label>
+          <label class="check"><input type="checkbox" id="set-saveMetadata" /> 保存 post.json 元数据</label>
+          <label class="check"><input type="checkbox" id="set-saveComments" /> 保存评论</label>
+          <label class="check"><input type="checkbox" id="set-saveAnnouncements" /> 保存创作者公告</label>
+          <label class="check"><input type="checkbox" id="set-zipVideosSeparately" /> ZIP 模式将视频单独放旁边</label>
+          <label class="check"><input type="checkbox" id="set-recordHistory" /> 记录下载历史</label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>网络与代理</span>
+          <button class="btn sm" id="btn-conn-check">测试站点连通性</button>
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label>代理模式</label>
+            <select id="set-proxyMode">
+              <option value="system">跟随环境/系统 (system)</option>
+              <option value="custom">自定义代理 (custom)</option>
+              <option value="none">直连 (none)</option>
+              <option value="tor">Tor (127.0.0.1:9050)</option>
+            </select>
+          </div>
+          <div class="field"><label>自定义代理 URL</label><input type="text" id="set-proxyUrl" placeholder="http://192.168.1.10:10808 或 socks5h://..." /></div>
+          <div class="field"><label>日志级别</label>
+            <select id="set-logLevel">
+              <option value="debug">debug</option>
+              <option value="info">info</option>
+              <option value="warn">warn</option>
+              <option value="error">error</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>磁盘剩余空间保护</label>
+            <select id="set-minFreeSpaceMb">
+              <option value="0">关闭</option>
+              <option value="512">512 MB</option>
+              <option value="1024">1 GB (1024 MB)</option>
+              <option value="2048">2 GB (2048 MB)</option>
+              <option value="5120">5 GB (5120 MB)</option>
+              <option value="10240">10 GB (10240 MB)</option>
+            </select>
+          </div>
+        </div>
+        <div id="conn-result" class="muted" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>文件类型、过滤与命名模板</span></div>
+        <div class="checks" style="margin-bottom:12px" id="cat-checks">
+          <label class="check"><input type="checkbox" data-cat="image" /> 图片</label>
+          <label class="check"><input type="checkbox" data-cat="video" /> 视频</label>
+          <label class="check"><input type="checkbox" data-cat="audio" /> 音频</label>
+          <label class="check"><input type="checkbox" data-cat="archive" /> 压缩包</label>
+          <label class="check"><input type="checkbox" data-cat="document" /> 文档</label>
+          <label class="check"><input type="checkbox" data-cat="text" /> 文本</label>
+          <label class="check"><input type="checkbox" data-cat="other" /> 其它</label>
+        </div>
+        <div class="grid">
+          <div class="field"><label>文件夹模板</label><input type="text" id="set-folderTemplate" /></div>
+          <div class="field"><label>文件名模板</label><input type="text" id="set-fileTemplate" /></div>
+          <div class="field"><label>ZIP 包名模板</label><input type="text" id="set-archiveTemplate" /></div>
+          <div class="field"><label>仅保留扩展名（逗号分隔，留空不限）</label><input type="text" id="set-filterExt" placeholder="png, jpg" /></div>
+          <div class="field"><label>排除扩展名（逗号分隔）</label><input type="text" id="set-filterSkipExt" placeholder="psd, zip" /></div>
+          <div class="field"><label>仅包含关键词或 /正则/（逗号分隔）</label><input type="text" id="set-filterKeywords" placeholder="例如 comic, /ch\\d+/" /></div>
+          <div class="field"><label>跳过关键词或 /正则/（逗号分隔）</label><input type="text" id="set-filterSkipWords" placeholder="例如 wip, sketch" /></div>
+          <div class="field"><label>单画师最多扫描帖数 (0=不限)</label><input type="number" id="set-filterMaxPosts" min="0" /></div>
+          <div class="field"><label>定时窗口开始 (HH:MM)</label><input type="text" id="set-scheduleStart" placeholder="01:00" /></div>
+          <div class="field"><label>定时窗口结束 (HH:MM)</label><input type="text" id="set-scheduleEnd" placeholder="07:00" /></div>
+        </div>
+        <div class="checks" style="margin-top:10px">
+          <label class="check"><input type="checkbox" id="set-scheduleEnabled" /> 启用定时下载窗口</label>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 实时日志 -->
+    <section class="page" id="tab-logs">
+      <div class="card">
+        <div class="card-title">
+          <span>运行日志</span>
+          <div class="row">
+            <select id="log-filter" style="width:120px">
+              <option value="all">全部级别</option>
+              <option value="info">INFO+</option>
+              <option value="warn">WARN+</option>
+              <option value="error">ERROR</option>
+            </select>
+            <button class="btn sm" id="btn-log-refresh">刷新</button>
+            <button class="btn sm danger" id="btn-log-clear">清空日志</button>
+          </div>
+        </div>
+        <div class="log-box mono" id="log-box"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="modal-bg" id="auth-modal">
+  <div class="modal">
+    <div style="font-size:16px;font-weight:700">需要访问口令</div>
+    <div class="muted">此实例已设置 PAWCHIVE_WEB_TOKEN，请输入口令继续操作：</div>
+    <input type="password" id="auth-input" placeholder="输入访问口令" />
+    <button class="btn primary" id="btn-auth-save">解锁</button>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const TOKEN_KEY = 'pawchive_webui_token';
+let activeTab = 'queue';
+let expandedJobId = null;
+let loadedFilter = {};
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+function fmtBytes(b) {
+  if (!b || b < 0) return '0 B';
+  const u = ['B','KiB','MiB','GiB','TiB'];
+  let i = 0, v = b;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return (v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(2)) + ' ' + u[i];
+}
+
+function fmtTime(ms) {
+  if (!ms) return '-';
+  return new Date(ms).toLocaleString('zh-CN', { hour12: false });
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3500);
+}
+
+async function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  const token = localStorage.getItem(TOKEN_KEY) || '';
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const res = await fetch(path, { ...opts, headers });
+  if (res.status === 401) {
+    $('auth-modal').classList.add('open');
+    throw new Error('需要有效访问口令');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+// 导航切换
+document.querySelectorAll('.nav button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeTab = btn.dataset.tab;
+    document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + activeTab));
+    refreshActiveTab();
+  });
+});
+
+$('btn-auth-save').onclick = async () => {
+  localStorage.setItem(TOKEN_KEY, $('auth-input').value.trim());
+  $('auth-modal').classList.remove('open');
+  try { await refreshOverview(); await refreshActiveTab(); toast('已解锁'); }
+  catch (e) { toast(e.message); }
+};
+$('auth-input').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter') $('btn-auth-save').click();
+});
+
+async function refreshActiveTab() {
+  if (activeTab === 'watch') await loadWatch();
+  else if (activeTab === 'history') await loadHistory();
+  else if (activeTab === 'settings') await loadSettings();
+  else if (activeTab === 'logs') await loadLogs();
+}
+
+async function refreshOverview() {
+  try {
+    const data = await api('/api/overview');
+    $('ver-pill').textContent = 'v' + (data.version || '');
+    $('nav-jobs').textContent = data.jobs.length;
+    $('nav-watch').textContent = data.watchNew > 0 ? `${data.watchCount} (+${data.watchNew})` : data.watchCount;
+    $('nav-hist').textContent = data.counts.history;
+    $('side-meta').innerHTML = `<div>已收录文件：<b>${data.counts.files}</b></div><div>下载目录：<span class="mono">${esc(data.downloadDir)}</span></div>`;
+    const hold = data.queue?.hold;
+    const down = data.queue?.downSites || [];
+    const hints = [];
+    if (hold) hints.push(`队列等待中: ${hold.kind}`);
+    if (down.length) hints.push(`媒体服务器异常: ${down.join(', ')}`);
+    $('queue-hold-hint').textContent = hints.join(' · ');
+    renderJobs(data.jobs || []);
+  } catch (e) {
+    // 401 时由弹窗接管
+  }
+}
+
+function renderJobs(jobs) {
+  const box = $('jobs-list');
+  if (!jobs.length) {
+    box.innerHTML = '<div class="empty">当前没有队列任务，在上方粘贴创作者或作品链接即可开始下载。</div>';
+    return;
+  }
+  box.innerHTML = jobs.map((j) => {
+    const st = j.stats || {};
+    const doneAll = (st.done || 0) + (st.skipped || 0) + (st.failed || 0);
+    const pct = st.total > 0 ? Math.min(100, ((doneAll + (st.partial || 0)) / st.total) * 100) : (j.status === 'done' ? 100 : 0);
+    const spd = j.speed > 0 ? ` · ${fmtBytes(j.speed)}/s` : '';
+    const scan = j.scan && j.status === 'resolving' ? ` · 扫描第 ${j.scan.pages} 页 (${j.scan.posts} 帖)` : '';
+    const cur = j.current && j.current.length ? ` · 正在下: ${esc(j.current.slice(0,2).join(', '))}` : '';
+    const errTxt = j.error ? `<div style="color:var(--err);font-size:12px">${esc(j.error)}</div>` : '';
+    const isExp = expandedJobId === j.id;
+    return `
+      <div class="job-item">
+        <div class="job-head">
+          <div>
+            <div class="job-title">${esc(j.title)} <span class="status-tag ${esc(j.status)}">${esc(j.status)}</span></div>
+            <div class="job-sub">${esc(j.subtitle || j.folder)}${scan}${cur}</div>
+          </div>
+          <div class="row">
+            ${j.status === 'running' || j.status === 'queued' || j.status === 'resolving' ? `<button class="btn sm" onclick="jobAct('${esc(j.id)}','pause')">暂停</button>` : ''}
+            ${j.status === 'paused' ? `<button class="btn sm" onclick="jobAct('${esc(j.id)}','resume')">继续</button>` : ''}
+            ${j.status === 'failed' || st.failed > 0 ? `<button class="btn sm" onclick="jobAct('${esc(j.id)}','retry')">重试失败</button>` : ''}
+            ${!['done','failed','cancelled'].includes(j.status) ? `<button class="btn sm danger" onclick="jobAct('${esc(j.id)}','cancel')">取消</button>` : `<button class="btn sm" onclick="jobAct('${esc(j.id)}','remove')">移除</button>`}
+            <button class="btn sm" onclick="toggleItems('${esc(j.id)}')">${isExp ? '收起明细' : '文件明细'}</button>
+          </div>
+        </div>
+        <div class="bar-bg"><div class="bar-fill ${esc(j.status)}" style="width:${pct.toFixed(1)}%"></div></div>
+        <div class="row" style="justify-content:space-between;font-size:12px;color:var(--muted)">
+          <span>完成 ${st.done}/${st.total} · 跳过 ${st.skipped} · 失败 ${st.failed} (${pct.toFixed(1)}%)</span>
+          <span>${fmtBytes(st.bytes)}${spd}</span>
+        </div>
+        ${errTxt}
+        ${isExp ? `<div class="items-box" id="items-${esc(j.id)}">加载明细中...</div>` : ''}
+      </div>`;
+  }).join('');
+  if (expandedJobId) loadJobItems(expandedJobId);
+}
+
+async function toggleItems(id) {
+  expandedJobId = expandedJobId === id ? null : id;
+  await refreshOverview();
+}
+
+async function loadJobItems(id) {
+  const el = $('items-' + id);
+  if (!el) return;
+  try {
+    const data = await api(`/api/jobs/${encodeURIComponent(id)}/items`);
+    const items = data.items || [];
+    if (!items.length) { el.textContent = '暂无文件项（正在解析作品...）'; return; }
+    el.innerHTML = items.slice(0, 300).map((it) => `
+      <div class="item-row">
+        <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:58%" title="${esc(it.path)}">${esc(it.label)}</span>
+        <span class="row" style="gap:6px">
+          <span class="muted">${it.totalBytes ? `${fmtBytes(it.bytes)}/${fmtBytes(it.totalBytes)}` : fmtBytes(it.bytes)}</span>
+          <span class="status-tag ${esc(it.status)}">${esc(it.status)}${it.skipReason ? ':' + esc(it.skipReason) : ''}</span>
+          ${it.status === 'failed' ? `<button class="btn sm" onclick="retryItem('${esc(id)}','${esc(it.id)}')">重试</button>` : ''}
+        </span>
+      </div>
+      ${it.error ? `<div style="color:var(--err);font-size:11px;padding:0 6px 4px">${esc(it.error)}</div>` : ''}
+    `).join('') + (items.length > 300 ? `<div class="muted" style="padding:6px">仅展示前 300 条，共 ${items.length} 条</div>` : '');
+  } catch (e) { el.textContent = '加载失败: ' + e.message; }
+}
+
+window.jobAct = async (id, action) => {
+  try { await api(`/api/jobs/${encodeURIComponent(id)}/action`, { method: 'POST', body: JSON.stringify({ action }) }); await refreshOverview(); }
+  catch (e) { toast(e.message); }
+};
+window.retryItem = async (jobId, itemId) => {
+  try { await api(`/api/jobs/${encodeURIComponent(jobId)}/items/${encodeURIComponent(itemId)}/retry`, { method: 'POST' }); toast('已重新入队'); await refreshOverview(); }
+  catch (e) { toast(e.message); }
+};
+window.actionAll = async (action) => {
+  try { await api('/api/jobs/action-all', { method: 'POST', body: JSON.stringify({ action }) }); await refreshOverview(); }
+  catch (e) { toast(e.message); }
+};
+
+$('btn-queue-submit').onclick = async () => {
+  const text = $('dl-urls').value.trim();
+  if (!text) return toast('请先粘贴创作者或作品链接');
+  const options = {};
+  if ($('dl-mode').value) options.mode = $('dl-mode').value;
+  if ($('dl-preview').value) options.previewOnly = $('dl-preview').value;
+  if ($('dl-outside').checked) options.downloadLinks = true;
+  if ($('dl-force').checked) options.skipDownloaded = false;
+  try {
+    const res = await api('/api/jobs/queue', {
+      method: 'POST',
+      body: JSON.stringify({
+        text,
+        since: $('dl-since').value.trim() || null,
+        until: $('dl-until').value.trim() || null,
+        options,
+      }),
+    });
+    $('dl-urls').value = '';
+    toast(`已入队 ${res.queued} 个任务` + (res.invalid?.length ? `（忽略无效链接 ${res.invalid.length} 条）` : ''));
+    await refreshOverview();
+  } catch (e) { toast(e.message); }
+};
+
+// 追更
+async function loadWatch() {
+  try {
+    const data = await api('/api/watch');
+    $('watch-status').textContent = data.checking ? '正在检查更新...' : `共 ${data.entries.length} 位`;
+    const box = $('watch-list');
+    if (!data.entries.length) { box.innerHTML = '<div class="empty">还没有追更画师，在上方粘贴创作者链接即可添加。</div>'; return; }
+    box.innerHTML = data.entries.map((e) => `
+      <div class="job-item">
+        <div class="job-head">
+          <div>
+            <div class="job-title">${esc(e.name)} <span class="badge">${esc(e.key)}</span> ${e.newPosts?.length ? `<span class="pill">+${e.newPosts.length} 新帖</span>` : ''}</div>
+            <div class="job-sub">上次检查: ${fmtTime(e.lastCheckedAt)} ${e.error ? `· <span style="color:var(--err)">${esc(e.error)}</span>` : ''}</div>
+          </div>
+          <div class="row">
+            <label class="check"><input type="checkbox" ${e.autoDownload ? 'checked' : ''} onchange="toggleWatch('${esc(e.key)}', this.checked)" /> 自动下载</label>
+            ${e.newPosts?.length ? `<button class="btn sm primary" onclick="queueWatchNew('${esc(e.key)}')">下载新作</button>` : ''}
+            <button class="btn sm" onclick="checkOneWatch('${esc(e.key)}')">检查</button>
+            <button class="btn sm danger" onclick="removeWatch('${esc(e.key)}')">移除</button>
+          </div>
+        </div>
+      </div>`).join('');
+  } catch (e) { toast(e.message); }
+}
+
+$('btn-watch-add').onclick = async () => {
+  const url = $('watch-url').value.trim();
+  if (!url) return toast('请输入创作者链接');
+  try {
+    const res = await api('/api/watch/add', { method: 'POST', body: JSON.stringify({ url, autoDownload: $('watch-auto').checked }) });
+    $('watch-url').value = '';
+    toast(`已添加追更: ${res.name} (${res.key})`);
+    await loadWatch(); await refreshOverview();
+  } catch (e) { toast(e.message); }
+};
+$('btn-watch-check').onclick = async () => {
+  toast('开始检查所有追更画师...');
+  try {
+    const res = await api('/api/watch/check', { method: 'POST', body: JSON.stringify({}) });
+    const r = res.report;
+    toast(`检查完成: 检查 ${r.checked} 位，发现 ${r.found} 篇新作，失败 ${r.failed}`);
+    await loadWatch(); await refreshOverview();
+  } catch (e) { toast(e.message); }
+};
+window.toggleWatch = async (key, autoDownload) => {
+  try { await api('/api/watch/toggle', { method: 'POST', body: JSON.stringify({ key, autoDownload }) }); }
+  catch (e) { toast(e.message); }
+};
+window.checkOneWatch = async (key) => {
+  try {
+    const res = await api('/api/watch/check', { method: 'POST', body: JSON.stringify({ keys: [key] }) });
+    toast(`检查完成: 发现 ${res.report.found} 篇新作`);
+    await loadWatch(); await refreshOverview();
+  } catch (e) { toast(e.message); }
+};
+window.queueWatchNew = async (key) => {
+  try { await api('/api/watch/queue-new', { method: 'POST', body: JSON.stringify({ key }) }); toast('已将新作加入下载队列'); await loadWatch(); await refreshOverview(); }
+  catch (e) { toast(e.message); }
+};
+window.removeWatch = async (key) => {
+  try { await api(`/api/watch/${encodeURIComponent(key)}`, { method: 'DELETE' }); await loadWatch(); await refreshOverview(); }
+  catch (e) { toast(e.message); }
+};
+
+// 历史记录
+async function loadHistory() {
+  try {
+    const q = encodeURIComponent($('hist-search').value.trim());
+    const data = await api('/api/history?q=' + q);
+    const list = data.entries || [];
+    const box = $('hist-list');
+    if (!list.length) { box.innerHTML = '<div class="empty">暂无历史记录。</div>'; return; }
+    box.innerHTML = list.map((h) => `
+      <div class="job-item">
+        <div class="job-head">
+          <div>
+            <div class="job-title">${esc(h.title)} <span class="status-tag ${esc(h.status)}">${esc(h.status)}</span></div>
+            <div class="job-sub">${fmtTime(h.finishedAt)} · 完成 ${h.files.done} / 跳过 ${h.files.skipped} / 失败 ${h.files.failed} · ${fmtBytes(h.bytes)}</div>
+            <div class="job-sub mono">${esc(h.folder)}</div>
+          </div>
+          <div class="row">
+            <button class="btn sm" onclick="redownloadHist('${esc(h.id)}', false)">重新下载</button>
+            <button class="btn sm" onclick="redownloadHist('${esc(h.id)}', true)">强制重下</button>
+            <button class="btn sm danger" onclick="delHist('${esc(h.id)}')">删除</button>
+          </div>
+        </div>
+        ${h.errors?.length ? `<div style="color:var(--err);font-size:11.5px">${esc(h.errors.slice(0,3).join(' | '))}</div>` : ''}
+      </div>`).join('');
+  } catch (e) { toast(e.message); }
+}
+$('hist-search').addEventListener('input', () => loadHistory());
+$('btn-hist-clear').onclick = async () => {
+  if (!confirm('确认清空全部下载历史记录？')) return;
+  try { await api('/api/history/clear', { method: 'POST', body: JSON.stringify({ alsoKnownFiles: false }) }); toast('已清空历史记录'); await loadHistory(); await refreshOverview(); }
+  catch (e) { toast(e.message); }
+};
+$('btn-forget-known').onclick = async () => {
+  if (!confirm('确认清除 SQLite 中已记录的文件内容哈希？清除后重新下载相同作品不会自动跳过已下载项。')) return;
+  try { await api('/api/library/forget', { method: 'POST' }); toast('已清空已下文件哈希库'); await refreshOverview(); }
+  catch (e) { toast(e.message); }
+};
+window.redownloadHist = async (id, force) => {
+  try { await api(`/api/history/${encodeURIComponent(id)}/redownload`, { method: 'POST', body: JSON.stringify({ force }) }); toast('已加入下载队列'); await refreshOverview(); }
+  catch (e) { toast(e.message); }
+};
+window.delHist = async (id) => {
+  try { await api(`/api/history/${encodeURIComponent(id)}`, { method: 'DELETE' }); await loadHistory(); await refreshOverview(); }
+  catch (e) { toast(e.message); }
+};
+
+// 设置
+async function loadSettings() {
+  try {
+    const s = await api('/api/settings');
+    $('set-downloadDir').value = s.downloadDir || '';
+    $('set-downloadMode').value = s.downloadMode || 'individual';
+    $('set-concurrency').value = s.concurrency ?? 3;
+    $('set-requestIntervalMs').value = s.requestIntervalMs ?? 1000;
+    $('set-maxRetries').value = s.maxRetries ?? 5;
+    $('set-speedLimitKbps').value = s.speedLimitKbps ?? 0;
+    $('set-conflictAction').value = s.conflictAction || 'skip';
+    $('set-previewOnly').value = s.previewOnly || 'relay';
+    $('set-saveContent').value = s.saveContent || 'txt';
+    $('set-extractArchives').value = s.extractArchives || 'off';
+    $('set-zipMaxSizeMb').value = s.zipMaxSizeMb ?? 0;
+    $('set-watchIntervalMinutes').value = String(s.watchIntervalMinutes ?? 360);
+    $('set-autoRetryMinutes').value = String(s.autoRetryMinutes ?? 30);
+    $('set-skipDownloaded').checked = !!s.skipDownloaded;
+    $('set-verifyHashes').checked = !!s.verifyHashes;
+    $('set-thumbnailFallback').checked = !!s.thumbnailFallback;
+    $('set-downloadOutsideLinks').checked = !!s.downloadOutsideLinks;
+    $('set-saveLinks').checked = !!s.saveLinks;
+    $('set-saveMetadata').checked = !!s.saveMetadata;
+    $('set-saveComments').checked = !!s.saveComments;
+    $('set-saveAnnouncements').checked = !!s.saveAnnouncements;
+    $('set-zipVideosSeparately').checked = !!s.zipVideosSeparately;
+    $('set-recordHistory').checked = !!s.recordHistory;
+    $('set-proxyMode').value = s.proxy?.mode || 'system';
+    $('set-proxyUrl').value = s.proxy?.url || '';
+    $('set-logLevel').value = s.logLevel || 'info';
+    $('set-minFreeSpaceMb').value = String(s.minFreeSpaceMb ?? 1024);
+    $('set-folderTemplate').value = s.folderTemplate || '';
+    $('set-fileTemplate').value = s.fileTemplate || '';
+    $('set-archiveTemplate').value = s.archiveTemplate || '';
+    loadedFilter = s.filter ? { ...s.filter } : {};
+    $('set-filterExt').value = (s.filter?.extensions || []).join(', ');
+    $('set-filterSkipExt').value = (s.filter?.skipExtensions || []).join(', ');
+    $('set-filterKeywords').value = (s.filter?.keywords || []).join(', ');
+    $('set-filterSkipWords').value = (s.filter?.skipWords || []).join(', ');
+    $('set-filterMaxPosts').value = s.filter?.maxPosts ?? 0;
+    $('set-scheduleStart').value = s.scheduleStart || '01:00';
+    $('set-scheduleEnd').value = s.scheduleEnd || '07:00';
+    $('set-scheduleEnabled').checked = !!s.scheduleEnabled;
+    document.querySelectorAll('#cat-checks input[data-cat]').forEach((cb) => {
+      cb.checked = s.categories ? s.categories[cb.dataset.cat] !== false : true;
+    });
+  } catch (e) { toast(e.message); }
+}
+
+$('btn-save-settings').onclick = async () => {
+  const splitList = (v) => v.split(/[\s,;，；]+/).map((x) => x.trim()).filter(Boolean);
+  const splitTerms = (v) => v.split(/[,;，；\n]+/).map((x) => x.trim()).filter(Boolean);
+  const categories = {};
+  document.querySelectorAll('#cat-checks input[data-cat]').forEach((cb) => { categories[cb.dataset.cat] = cb.checked; });
+  const patch = {
+    downloadDir: $('set-downloadDir').value.trim(),
+    downloadMode: $('set-downloadMode').value,
+    concurrency: Number($('set-concurrency').value),
+    requestIntervalMs: Number($('set-requestIntervalMs').value),
+    maxRetries: Number($('set-maxRetries').value),
+    speedLimitKbps: Number($('set-speedLimitKbps').value),
+    conflictAction: $('set-conflictAction').value,
+    previewOnly: $('set-previewOnly').value,
+    saveContent: $('set-saveContent').value,
+    extractArchives: $('set-extractArchives').value,
+    zipMaxSizeMb: Number($('set-zipMaxSizeMb').value),
+    watchIntervalMinutes: Number($('set-watchIntervalMinutes').value),
+    autoRetryMinutes: Number($('set-autoRetryMinutes').value),
+    skipDownloaded: $('set-skipDownloaded').checked,
+    verifyHashes: $('set-verifyHashes').checked,
+    thumbnailFallback: $('set-thumbnailFallback').checked,
+    downloadOutsideLinks: $('set-downloadOutsideLinks').checked,
+    saveLinks: $('set-saveLinks').checked,
+    saveMetadata: $('set-saveMetadata').checked,
+    saveComments: $('set-saveComments').checked,
+    saveAnnouncements: $('set-saveAnnouncements').checked,
+    zipVideosSeparately: $('set-zipVideosSeparately').checked,
+    recordHistory: $('set-recordHistory').checked,
+    proxy: { mode: $('set-proxyMode').value, url: $('set-proxyUrl').value.trim() },
+    logLevel: $('set-logLevel').value,
+    minFreeSpaceMb: Number($('set-minFreeSpaceMb').value),
+    folderTemplate: $('set-folderTemplate').value.trim(),
+    fileTemplate: $('set-fileTemplate').value.trim(),
+    archiveTemplate: $('set-archiveTemplate').value.trim(),
+    filter: {
+      ...loadedFilter,
+      extensions: splitList($('set-filterExt').value),
+      skipExtensions: splitList($('set-filterSkipExt').value),
+      keywords: splitTerms($('set-filterKeywords').value),
+      skipWords: splitTerms($('set-filterSkipWords').value),
+      maxPosts: Number($('set-filterMaxPosts').value) || 0,
+    },
+    scheduleEnabled: $('set-scheduleEnabled').checked,
+    scheduleStart: $('set-scheduleStart').value.trim(),
+    scheduleEnd: $('set-scheduleEnd').value.trim(),
+    categories,
+  };
+  try {
+    const saved = await api('/api/settings', { method: 'PUT', body: JSON.stringify(patch) });
+    if (saved?.filter) loadedFilter = { ...saved.filter };
+    toast('设置已保存并立即生效');
+    await loadSettings();
+    await refreshOverview();
+  } catch (e) { toast('保存失败: ' + e.message); }
+};
+
+$('btn-conn-check').onclick = async () => {
+  $('conn-result').textContent = '正在检测连通性...';
+  try {
+    const data = await api('/api/connection/check', { method: 'POST' });
+    $('conn-result').innerHTML = (data.sites || []).map((s) =>
+      s.problem
+        ? `<span style="color:var(--err);margin-right:12px">❌ ${esc(s.site)}: ${esc(s.problem)} (${s.ms}ms)</span>`
+        : `<span style="color:var(--ok);margin-right:12px">✅ ${esc(s.site)}: ${s.ms}ms</span>`
+    ).join('');
+  } catch (e) { $('conn-result').textContent = '检测失败: ' + e.message; }
+};
+
+// 日志
+const LVL_RANK = { debug: 0, info: 1, warn: 2, error: 3 };
+async function loadLogs() {
+  try {
+    const data = await api('/api/logs?limit=400');
+    const min = $('log-filter').value;
+    const entries = (data.entries || []).filter((e) => min === 'all' || (LVL_RANK[e.level] ?? 1) >= (LVL_RANK[min] ?? 0));
+    const box = $('log-box');
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.innerHTML = entries.map((e) => {
+      const detail = e.detail ? ` — ${esc(e.detail)}` : '';
+      return `<div class="log-${esc(e.level)}">[${fmtTime(e.at)}] [${esc(e.level).toUpperCase()}] ${esc(e.message)}${detail}</div>`;
+    }).join('') || '<div class="empty">暂无日志</div>';
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  } catch (e) { toast(e.message); }
+}
+$('log-filter').onchange = loadLogs;
+$('btn-log-refresh').onclick = loadLogs;
+$('btn-log-clear').onclick = async () => {
+  try { await api('/api/logs/clear', { method: 'POST' }); await loadLogs(); }
+  catch (e) { toast(e.message); }
+};
+
+// 启动与 2s 轮询
+(async () => {
+  const st = await fetch('/api/auth/status').then((r) => r.json()).catch(() => ({}));
+  if (st.authRequired && !localStorage.getItem(TOKEN_KEY)) {
+    $('auth-modal').classList.add('open');
+  } else {
+    await refreshOverview();
+  }
+  setInterval(() => {
+    refreshOverview();
+    if (activeTab === 'logs') loadLogs();
+  }, 2000);
+})();
+</script>
+</body>
+</html>

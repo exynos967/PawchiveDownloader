@@ -15,5 +15,7 @@ src-tauri/icons
 *.log
 *.db
 *.sqlite*
+.env
+.env.*
 data/
 downloads/

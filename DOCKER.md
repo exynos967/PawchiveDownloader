@@ -1,29 +1,57 @@
-# Pawchive Downloader — Headless CLI & Docker
+# Pawchive Downloader — Headless CLI, WebUI & Docker
 
-本 Fork 在完整保留上游桌面端与全部 Rust 核心引擎（SQLite 队列断点续传、SHA-256 校验、429 全站礼貌冷却、预览图临时中继链接 `relay`、Mega/Drive/Dropbox 等外链抓取、ZIP64 打包、Watchlist 自动追更）的基础上，将 Tauri 设为可选特性 `gui`，新增了零 GUI 依赖的无头二进制 **`pawchive-cli`** 与超轻量多阶段 **`Dockerfile`**（仅 ~45 MB）。
+本 Fork 在完整保留上游桌面端与全部 Rust 核心引擎（SQLite 队列断点续传、SHA-256 校验、429 全站礼貌冷却、预览图临时中继链接 `relay`、Mega/Drive/Dropbox 等外链抓取、ZIP64 打包、Watchlist 自动追更）的基础上，将 Tauri 设为可选特性 `gui`，新增了零 GUI 依赖的无头二进制 **`pawchive-cli`**（内置零外部依赖单页 **WebUI**）与超轻量多阶段 **`Dockerfile`**（仅 ~45 MB）。
 
-## 1. Docker 快速使用
+## 1. WebUI 快速启动（NAS / VPS / Docker 推荐）
 
-### 方式 A：直接拉取 GitHub Actions 自动构建的镜像（linux/amd64）
+WebUI 模式下，单进程会同时运行 **Axum HTTP 控制面板**、**SQLite 断点续传下载引擎** 与 **Watchlist 定时追更调度器**，打开浏览器即可管理队列、历史记录、追更列表、代理与全部设置，所有修改持久化保存在 `/data/library.db`。
 
-```bash
-docker pull ghcr.io/exynos967/pawchivedownloader:latest
-```
-
-### 方式 B：在仓库根目录本地构建
+### 方式 A：使用 Docker Compose（推荐用 `.env` 管理口令）
 
 ```bash
-docker build -t pawchive-cli .
+cp .env.example .env
+# 按需编辑 .env 设置 PAWCHIVE_WEB_TOKEN（口令）与 PAWCHIVE_HOST_PORT（宿主机端口）
+docker compose up -d
 ```
+
+启动后浏览器访问 `http://<你的IP>:8080` 即可：
+- 默认数据卷：`./docker-data` → `/data`（SQLite 库、设置、日志）
+- 默认下载卷：`./docker-downloads` → `/downloads`（下载的作品文件）
+- `.env` 已加入 `.gitignore` 与 `.dockerignore`，不会误提交或打进镜像；留空 `PAWCHIVE_WEB_TOKEN` 则不启用鉴权。
+
+### 方式 B：直接 `docker run` 拉取预构建镜像（linux/amd64）
+
+```bash
+cp .env.example .env
+# 在 .env 中填入 PAWCHIVE_WEB_TOKEN=你的访问口令
+docker run -d --name pawchive-webui \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  --env-file .env \
+  -v $(pwd)/docker-data:/data \
+  -v $(pwd)/docker-downloads:/downloads \
+  ghcr.io/exynos967/pawchivedownloader:latest
+```
+
+### 方式 C：本地直接运行二进制（Windows / Linux x86_64）
+
+```bash
+pawchive-cli --data-dir ./data --download-dir ./downloads web --host 127.0.0.1 --port 8080
+```
+
+## 2. 纯命令行（CLI）模式
+
+容器的 `ENTRYPOINT` 为 `pawchive-cli`，除默认 `web` 外仍可直接执行任意 CLI 子命令：
 
 ### 一次性下载整个创作者或单篇作品
 
 ```bash
 docker run --rm -it \
-  -v $(pwd)/data:/data \
-  -v $(pwd)/downloads:/downloads \
+  -v $(pwd)/docker-data:/data \
+  -v $(pwd)/docker-downloads:/downloads \
   -e PAWCHIVE_PROXY=http://127.0.0.1:10808 \
-  pawchive-cli download https://pawchive.pw/fanbox/user/6738645
+  ghcr.io/exynos967/pawchivedownloader:latest \
+  download https://pawchive.pw/fanbox/user/6738645
 ```
 
 常用下载参数：
@@ -40,29 +68,21 @@ docker run --rm -it \
 
 ```bash
 docker run --rm -it \
-  -v $(pwd)/data:/data \
-  -v $(pwd)/downloads:/downloads \
-  pawchive-cli resume --retry-failed
+  -v $(pwd)/docker-data:/data \
+  -v $(pwd)/docker-downloads:/downloads \
+  ghcr.io/exynos967/pawchivedownloader:latest resume --retry-failed
 ```
 
-### 追更守护进程（NAS / VPS 推荐）
+### 纯后台追更守护进程（无 WebUI）
 
-1. 添加关注的创作者到追更列表：
-   ```bash
-   docker compose run --rm pawchive watch add https://pawchive.pw/fanbox/user/6738645
-   ```
-2. 启动后台定时追更容器（按 `PAWCHIVE_WATCH_INTERVAL_MINUTES` 自动检测并下载新作）：
-   ```bash
-   docker compose up -d
-   ```
-3. 查看追更列表 / 队列统计 / 站点连通性：
-   ```bash
-   docker compose run --rm pawchive watch list
-   docker compose run --rm pawchive status
-   docker compose run --rm pawchive check
-   ```
+```bash
+docker compose run --rm pawchive watch add https://pawchive.pw/fanbox/user/6738645
+docker compose run --rm pawchive watch list
+docker compose run --rm pawchive status
+docker compose run --rm pawchive check
+```
 
-## 2. 本机无头编译（无需安装 GTK / WebKitGTK / Node.js）
+## 3. 本机无头编译（无需安装 GTK / WebKitGTK / Node.js）
 
 ```bash
 cd src-tauri

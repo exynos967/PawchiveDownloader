@@ -65,7 +65,7 @@ aes = "0.8"
 ctr = "0.9"
 cbc = "0.1"
 base64 = "0.22"
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 sha2 = "0.10"
 hex = "0.4"
 regex = "1"

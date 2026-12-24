@@ -13,3 +13,4 @@ site/media
 DOCKER.md
 docker-compose.yml
 .github/workflows/docker.yml
+src-tauri/src/bin/web/index.html

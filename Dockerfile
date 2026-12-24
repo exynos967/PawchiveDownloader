@@ -37,11 +37,13 @@ COPY --from=builder /usr/local/bin/pawchive-cli /usr/local/bin/pawchive-cli
 
 ENV PAWCHIVE_DATA_DIR=/data \
     PAWCHIVE_DOWNLOAD_DIR=/downloads \
-    PAWCHIVE_LOG_LEVEL=info \
+    PAWCHIVE_WEB_HOST=0.0.0.0 \
+    PAWCHIVE_WEB_PORT=8080 \
     TZ=Asia/Shanghai
 
+EXPOSE 8080
 VOLUME ["/data", "/downloads"]
 WORKDIR /downloads
 
 ENTRYPOINT ["pawchive-cli"]
-CMD ["watch", "daemon"]
+CMD ["web"]

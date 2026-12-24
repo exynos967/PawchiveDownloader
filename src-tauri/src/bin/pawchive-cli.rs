@@ -27,6 +27,9 @@ use pawchive_downloader_lib::settings::{
 use pawchive_downloader_lib::store::records::watch_key;
 use pawchive_downloader_lib::{install_crash_reporter, open_core};
 
+#[path = "web/mod.rs"]
+mod web;
+
 #[derive(Parser, Debug)]
 #[command(
     name = "pawchive-cli",
@@ -62,9 +65,9 @@ struct Cli {
     #[arg(long, env = "PAWCHIVE_SPEED_LIMIT_KBPS")]
     speed_limit_kbps: Option<u32>,
 
-    /// Log verbosity (debug, info, warn, error)
-    #[arg(long, env = "PAWCHIVE_LOG_LEVEL", default_value = "info")]
-    log_level: String,
+    /// Log verbosity (debug, info, warn, error; preserves saved setting when omitted)
+    #[arg(long, env = "PAWCHIVE_LOG_LEVEL")]
+    log_level: Option<String>,
 
     #[command(subcommand)]
     command: Command,
@@ -93,6 +96,21 @@ enum Command {
 
     /// Check connectivity to Pawchive, Kemono, and Coomer through the configured proxy
     Check,
+
+    /// Start the embedded lightweight WebUI & background engine (includes Watchlist scheduler)
+    Web {
+        /// Bind address for the HTTP server
+        #[arg(long, env = "PAWCHIVE_WEB_HOST", default_value = "0.0.0.0")]
+        host: String,
+
+        /// Port for the HTTP server
+        #[arg(long, env = "PAWCHIVE_WEB_PORT", default_value_t = 8080)]
+        port: u16,
+
+        /// Optional access token (Authorization: Bearer <token> or X-Auth-Token)
+        #[arg(long, env = "PAWCHIVE_WEB_TOKEN")]
+        token: Option<String>,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -383,9 +401,18 @@ fn apply_global_settings(core: &Core, cli: &Cli) -> Result<Settings, String> {
     s.bridge_enabled = false;
     s.check_updates = false;
     s.notifications = "none".into();
-    s.log_level = cli.log_level.to_ascii_lowercase();
+    if let Some(level) = &cli.log_level {
+        let normalized = level.trim().to_ascii_lowercase();
+        if matches!(normalized.as_str(), "debug" | "info" | "warn" | "error") {
+            s.log_level = normalized;
+        }
+    }
 
-    if let Some(dir) = &cli.download_dir {
+    if let Some(dir) = cli
+        .download_dir
+        .as_deref()
+        .filter(|p| !p.as_os_str().is_empty())
+    {
         let abs = absolutize(dir)?;
         std::fs::create_dir_all(&abs)
             .map_err(|e| format!("failed to create download dir {}: {e}", abs.display()))?;
@@ -398,7 +425,12 @@ fn apply_global_settings(core: &Core, cli: &Cli) -> Result<Settings, String> {
         s.download_dir = abs.to_string_lossy().into_owned();
     }
 
-    if let Some(proxy_str) = &cli.proxy {
+    if let Some(proxy_str) = cli
+        .proxy
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         s.proxy = parse_proxy_arg(proxy_str)?;
     }
     if let Some(c) = cli.concurrency {
@@ -958,6 +990,36 @@ async fn run_cli(cli: Cli) -> Result<ExitCode, String> {
                 }
             }
         },
+        Command::Web { host, port, token } => {
+            core.start();
+            let normalized_token = token
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string);
+            let auth_note = if normalized_token.is_some() {
+                "token-protected"
+            } else {
+                "open (no PAWCHIVE_WEB_TOKEN set)"
+            };
+            println!(
+                "Pawchive WebUI starting ({auth_note}, data={}, downloads={})",
+                core.data_dir.display(),
+                core.settings().download_dir
+            );
+            let serve_res = web::serve(
+                Arc::clone(&core),
+                host,
+                *port,
+                normalized_token,
+                shutdown_signal(),
+            )
+            .await;
+            eprintln!("\nWebUI shutting down gracefully...");
+            core.shutdown();
+            serve_res?;
+            Ok(ExitCode::SUCCESS)
+        }
     }
 }
 
@@ -1023,5 +1085,27 @@ mod tests {
             _ => panic!("expected Creator request"),
         }
         assert!(matches!(reqs[1], JobRequest::Refs { .. }));
+    }
+
+    #[test]
+    fn parses_web_subcommand_args() {
+        let cli = Cli::parse_from([
+            "pawchive-cli",
+            "web",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "9090",
+            "--token",
+            "secret",
+        ]);
+        match cli.command {
+            Command::Web { host, port, token } => {
+                assert_eq!(host, "127.0.0.1");
+                assert_eq!(port, 9090);
+                assert_eq!(token.as_deref(), Some("secret"));
+            }
+            _ => panic!("expected web command"),
+        }
     }
 }
