@@ -119,6 +119,12 @@
     .job-sub { font-size: 12px; color: var(--muted); }
     .bar-bg { height: 8px; background: #101218; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
     .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent-2), #ffad61); transition: width .25s ease; }
+    .bar-fill.resolving {
+      background: repeating-linear-gradient(-45deg, var(--accent-2) 0 10px, #ffad61 10px 20px);
+      background-size: 28px 28px;
+      animation: bar-scan 1s linear infinite;
+    }
+    @keyframes bar-scan { from { background-position: 0 0; } to { background-position: 28px 0; } }
     .bar-fill.done { background: var(--ok); }
     .bar-fill.failed { background: var(--err); }
     .status-tag { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; text-transform: uppercase; background: #293042; color: #d6dcec; }
@@ -554,11 +560,18 @@ function renderJobs(jobs) {
   }
   box.innerHTML = jobs.map((j) => {
     const st = j.stats || {};
+    const resolving = j.status === 'resolving';
     const doneAll = (st.done || 0) + (st.skipped || 0) + (st.failed || 0);
-    const pct = st.total > 0 ? Math.min(100, ((doneAll + (st.partial || 0)) / st.total) * 100) : (j.status === 'done' ? 100 : 0);
+    const rawPct = st.total > 0 ? Math.min(100, ((doneAll + (st.partial || 0)) / st.total) * 100) : (j.status === 'done' ? 100 : 0);
+    const barPct = resolving ? Math.max(8, Math.min(95, rawPct)) : rawPct;
     const spd = j.speed > 0 ? ` · ${fmtBytes(j.speed)}/s` : '';
-    const scan = j.scan && j.status === 'resolving' ? ` · 扫描第 ${j.scan.pages} 页 (${j.scan.posts} 帖)` : '';
+    const scan = j.scan && resolving
+      ? ` · 正在扫描第 ${j.scan.pages} 页 (已解析 ${j.scan.matched}/${j.scan.posts} 帖)`
+      : (j.postCount > 0 ? ` · 共 ${j.postCount} 帖` : '');
     const cur = j.current && j.current.length ? ` · 正在下: ${esc(j.current.slice(0,2).join(', '))}` : '';
+    const progressText = resolving
+      ? `完成 ${st.done}/${st.total}+ · 跳过 ${st.skipped} · 失败 ${st.failed}（仍在扫描后续帖子/分页…）`
+      : `完成 ${st.done}/${st.total} · 跳过 ${st.skipped} · 失败 ${st.failed} (${rawPct.toFixed(1)}%)`;
     const errTxt = j.error ? `<div style="color:var(--err);font-size:12px">${esc(j.error)}</div>` : '';
     const isExp = expandedJobId === j.id;
     return `
@@ -576,9 +589,9 @@ function renderJobs(jobs) {
             <button class="btn sm" onclick="toggleItems('${esc(j.id)}')">${isExp ? '收起明细' : '文件明细'}</button>
           </div>
         </div>
-        <div class="bar-bg"><div class="bar-fill ${esc(j.status)}" style="width:${pct.toFixed(1)}%"></div></div>
+        <div class="bar-bg"><div class="bar-fill ${esc(j.status)}" style="width:${barPct.toFixed(1)}%"></div></div>
         <div class="row" style="justify-content:space-between;font-size:12px;color:var(--muted)">
-          <span>完成 ${st.done}/${st.total} · 跳过 ${st.skipped} · 失败 ${st.failed} (${pct.toFixed(1)}%)</span>
+          <span>${progressText}</span>
           <span>${fmtBytes(st.bytes)}${spd}</span>
         </div>
         ${errTxt}
