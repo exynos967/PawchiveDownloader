@@ -1,0 +1,25 @@
+services:
+  pawchive:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # 推送到 GitHub 后也可以直接拉取 Actions 自动构建的多架构镜像：
+    # image: ghcr.io/exynos967/pawchivedownloader:latest
+    container_name: pawchive-cli
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+      - PAWCHIVE_DATA_DIR=/data
+      - PAWCHIVE_DOWNLOAD_DIR=/downloads
+      - PAWCHIVE_LOG_LEVEL=info
+      # 并发数 (1~5) 与请求间隔 (>=1000ms)，礼貌防 429
+      - PAWCHIVE_CONCURRENCY=3
+      - PAWCHIVE_INTERVAL_MS=1000
+      # 可选：自定义代理，支持 http:// / https:// / socks5:// / socks5h:// / tor / none
+      # - PAWCHIVE_PROXY=http://host.docker.internal:10808
+      # 守护进程检查追更列表的周期（分钟）
+      - PAWCHIVE_WATCH_INTERVAL_MINUTES=60
+    volumes:
+      - ./docker-data:/data
+      - ./docker-downloads:/downloads
+    command: ["watch", "daemon"]

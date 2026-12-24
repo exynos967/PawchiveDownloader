@@ -57,7 +57,7 @@ pub fn validate_proxy_url(url: &str) -> Result<(), String> {
     if host.is_empty() || !host.chars().all(plain) || !url.trim().is_ascii() {
         return Err("host".into());
     }
-    if parsed.as_str().parse::<tauri::http::Uri>().is_err() {
+    if parsed.as_str().parse::<http::Uri>().is_err() {
         return Err("invalid".into());
     }
     Ok(())

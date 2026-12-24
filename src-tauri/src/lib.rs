@@ -4,10 +4,12 @@
 #[macro_use]
 mod seam;
 
-#[cfg(target_os = "android")]
+#[cfg(all(feature = "gui", target_os = "android"))]
 pub mod android;
+#[cfg(feature = "gui")]
 pub mod app;
 pub mod bridge;
+#[cfg(feature = "gui")]
 pub mod commands;
 pub mod core;
 pub mod gallery;
@@ -24,14 +26,19 @@ pub mod settings;
 pub mod store;
 pub mod updates;
 pub mod watch;
+#[cfg(feature = "gui")]
 pub mod window;
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+#[cfg(feature = "gui")]
+mod gui_shell {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
-use tauri::{Manager, Runtime};
+    use tauri::{Manager, Runtime};
 
-use crate::core::{Core, CoreOptions};
+    use super::{app, commands, install_crash_reporter, open_core, window, Core};
+    #[cfg(target_os = "android")]
+    use super::{android, settings};
 
 /// Portable mode: with a `data` folder (or a file named `portable`) next to
 /// the program, everything is kept there instead of in the user's profile,
@@ -48,17 +55,16 @@ pub fn portable_dir() -> Option<std::path::PathBuf> {
     None
 }
 
-/// The data folder of a portable program in `dir`, if it is one.
-#[cfg(desktop)]
-fn portable_in(dir: &Path) -> Option<PathBuf> {
-    let data = dir.join("data");
-    (data.is_dir() || dir.join("portable").is_file()).then_some(data)
-}
+    #[cfg(desktop)]
+    pub(super) fn portable_in(dir: &Path) -> Option<PathBuf> {
+        let data = dir.join("data");
+        (data.is_dir() || dir.join("portable").is_file()).then_some(data)
+    }
 
-/// Started with `--minimized` (at login): the window stays in the tray.
-fn started_minimized() -> bool {
-    cfg!(desktop) && std::env::args().any(|a| a == "--minimized")
-}
+    /// Started with `--minimized` (at login): the window stays in the tray.
+    pub(super) fn started_minimized() -> bool {
+        cfg!(desktop) && std::env::args().any(|a| a == "--minimized")
+    }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -208,8 +214,8 @@ fn write_profile() {
     unsafe { __llvm_profile_write_file() };
 }
 
-/// Every command the interface calls.
-fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    /// Every command the interface calls.
+    pub(super) fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         commands::app_info,
         commands::get_settings,
@@ -306,40 +312,40 @@ fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync
     ]
 }
 
-/// Development builds can talk to a local test server instead of the sites;
-/// release builds never do.
-fn test_origin(development: bool) -> Option<String> {
-    development
-        .then(|| std::env::var("PAWCHIVE_TEST_ORIGIN").ok())
-        .flatten()
-}
+    /// Development builds can talk to a local test server instead of the sites;
+    /// release builds never do.
+    pub(super) fn test_origin(development: bool) -> Option<String> {
+        development
+            .then(|| std::env::var("PAWCHIVE_TEST_ORIGIN").ok())
+            .flatten()
+    }
 
-/// Leaving, however it happens, stops the downloads in good order.
-fn on_run_event<R: Runtime>(app: &tauri::AppHandle<R>, event: &tauri::RunEvent) {
-    if matches!(
-        event,
-        tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
-    ) {
-        if let Some(core) = app.try_state::<Arc<Core>>() {
-            core.shutdown();
+    /// Leaving, however it happens, stops the downloads in good order.
+    pub(super) fn on_run_event<R: Runtime>(app: &tauri::AppHandle<R>, event: &tauri::RunEvent) {
+        if matches!(
+            event,
+            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+        ) {
+            if let Some(core) = app.try_state::<Arc<Core>>() {
+                core.shutdown();
+            }
         }
     }
-}
 
-/// A second launch hands over to this one: the window comes up and site links
-/// given to it open here.
-#[cfg(desktop)]
-fn second_launch<R: Runtime>(app: &tauri::AppHandle<R>, argv: &[String]) {
-    app::show_main(app);
-    let links = app::links_in_args(&argv[1.min(argv.len())..]);
-    if !links.is_empty() {
-        app::emit(app, "open-links", &links.join("\n"));
+    /// A second launch hands over to this one: the window comes up and site links
+    /// given to it open here.
+    #[cfg(desktop)]
+    pub(super) fn second_launch<R: Runtime>(app: &tauri::AppHandle<R>, argv: &[String]) {
+        app::show_main(app);
+        let links = app::links_in_args(&argv[1.min(argv.len())..]);
+        if !links.is_empty() {
+            app::emit(app, "open-links", &links.join("\n"));
+        }
     }
-}
 
-/// Where the library and the logs go: next to the program in portable mode,
-/// else where the system keeps an app's files.
-fn folders<R: Runtime>(
+    /// Where the library and the logs go: next to the program in portable mode,
+    /// else where the system keeps an app's files.
+    pub(super) fn folders<R: Runtime>(
     app: &tauri::AppHandle<R>,
     portable: Option<&Path>,
 ) -> tauri::Result<(PathBuf, PathBuf)> {
@@ -353,33 +359,14 @@ fn folders<R: Runtime>(
     })
 }
 
-/// Where the system keeps logs, else a folder next to the library.
-fn log_folder(system: Option<PathBuf>, data_dir: &Path) -> PathBuf {
-    system.unwrap_or_else(|| data_dir.join("logs"))
-}
+    /// Where the system keeps logs, else a folder next to the library.
+    pub(super) fn log_folder(system: Option<PathBuf>, data_dir: &Path) -> PathBuf {
+        system.unwrap_or_else(|| data_dir.join("logs"))
+    }
 
-fn open_core(
-    data_dir: PathBuf,
-    log_dir: &Path,
-    origin: Option<String>,
-) -> Result<Arc<Core>, String> {
-    let core = Core::new(CoreOptions {
-        data_dir,
-        log_file: Some(core::log_file_in(log_dir)),
-        origin_override: origin,
-        in_memory: false,
-        fast_timing: false,
-    })?;
-    core.log.info(format!(
-        "Pawchive Downloader {} started",
-        env!("CARGO_PKG_VERSION")
-    ));
-    Ok(core)
-}
-
-/// Connects the core to the window: what it reports arrives there as events
-/// and notifications, and the commands find it in the app's state.
-fn wire<R: Runtime>(handle: &tauri::AppHandle<R>, core: &Arc<Core>) {
+    /// Connects the core to the window: what it reports arrives there as events
+    /// and notifications, and the commands find it in the app's state.
+    pub(super) fn wire<R: Runtime>(handle: &tauri::AppHandle<R>, core: &Arc<Core>) {
     let log = Arc::clone(&core.log);
     let emit_handle = handle.clone();
     log.set_sink(Arc::new(move |entry| app::emit(&emit_handle, "log", entry)));
@@ -421,21 +408,61 @@ fn wire<R: Runtime>(handle: &tauri::AppHandle<R>, core: &Arc<Core>) {
     handle.manage(Arc::clone(core));
 }
 
+    /// Called by the interface after its first paint: shows the window (unless
+    /// the app was started hidden in the tray).
+    #[tauri::command]
+    pub(super) fn ui_ready<R: Runtime>(app: tauri::AppHandle<R>, window: tauri::WebviewWindow<R>) {
+        let core = app.try_state::<Arc<Core>>();
+        if !stays_hidden(started_minimized(), core.as_deref().map(|c| &**c)) {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+
+    /// Whether the app was started to wait in the tray.
+    pub(super) fn stays_hidden(minimized_arg: bool, core: Option<&Core>) -> bool {
+        minimized_arg || (cfg!(desktop) && core.is_some_and(|c| c.settings().start_minimized))
+    }
+
+    #[tauri::command]
+    pub(super) fn quit_app<R: Runtime>(app: tauri::AppHandle<R>) {
+        app::quit(&app);
+    }
+}
+
+#[cfg(feature = "gui")]
+pub use gui_shell::{portable_dir, run};
+
+pub use crate::core::{Core, CoreOptions};
+
+pub fn open_core(
+    data_dir: std::path::PathBuf,
+    log_dir: &std::path::Path,
+    origin: Option<String>,
+) -> Result<std::sync::Arc<Core>, String> {
+    let core = Core::new(CoreOptions {
+        data_dir,
+        log_file: Some(core::log_file_in(log_dir)),
+        origin_override: origin,
+        in_memory: false,
+        fast_timing: false,
+    })?;
+    core.log.info(format!(
+        "Pawchive Downloader {} started",
+        env!("CARGO_PKG_VERSION")
+    ));
+    Ok(core)
+}
+
 /// Writes a report for any panic to `crash-<time>.txt` in the log folder.
 /// Background tasks survive panics (they are caught and reported as failed
 /// downloads); the report is what lets a bug be found and fixed.
-fn install_crash_reporter(dir: std::path::PathBuf) {
+pub fn install_crash_reporter(dir: std::path::PathBuf) {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let now = chrono::Local::now();
         let text = format!(
-            "Pawchive Downloader {} ({}, {} {})
-{}
-
-{}
-
-{}
-",
+            "Pawchive Downloader {} ({}, {} {})\n{}\n\n{}\n\n{}\n",
             env!("CARGO_PKG_VERSION"),
             updates::channel(),
             std::env::consts::OS,
@@ -453,31 +480,11 @@ fn install_crash_reporter(dir: std::path::PathBuf) {
     }));
 }
 
-/// Called by the interface after its first paint: shows the window (unless
-/// the app was started hidden in the tray).
-#[tauri::command]
-fn ui_ready<R: Runtime>(app: tauri::AppHandle<R>, window: tauri::WebviewWindow<R>) {
-    let core = app.try_state::<Arc<Core>>();
-    if !stays_hidden(started_minimized(), core.as_deref().map(|c| &**c)) {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-}
-
-/// Whether the app was started to wait in the tray.
-fn stays_hidden(minimized_arg: bool, core: Option<&Core>) -> bool {
-    minimized_arg || (cfg!(desktop) && core.is_some_and(|c| c.settings().start_minimized))
-}
-
-#[tauri::command]
-fn quit_app<R: Runtime>(app: tauri::AppHandle<R>) {
-    app::quit(&app);
-}
-
 /// What the shell's tests share: a mock app with the real command list, a
 /// core on a temp folder and a mock server that stands in for the sites.
-#[cfg(test)]
+#[cfg(all(test, feature = "gui"))]
 pub(crate) mod testing {
+    use super::gui_shell::handler;
     use std::path::{Path, PathBuf};
     use std::sync::{mpsc, Arc};
     use std::time::{Duration, Instant};
@@ -539,7 +546,7 @@ pub(crate) mod testing {
     /// A mock app that answers the commands the way the real one does.
     pub fn app() -> tauri::App<MockRuntime> {
         mock_builder()
-            .invoke_handler(super::handler())
+            .invoke_handler(handler())
             .build(mock_context(noop_assets()))
             .unwrap()
     }
@@ -705,11 +712,16 @@ pub(crate) mod testing {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gui"))]
 mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use super::gui_shell::*;
     use super::testing::*;
     use super::*;
     use serde_json::json;
+    use tauri::Manager;
 
     #[test]
     fn the_window_shows_after_its_first_paint_unless_started_for_the_tray() {
